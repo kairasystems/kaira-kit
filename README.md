@@ -1,27 +1,48 @@
-# Priima Engineering Kit (`priima-kit`)
+<p align="center">
+  <img src="assets/logo.svg" alt="Priima Engineering Kit logo" width="84" height="84" />
+</p>
 
-**Deterministic anti-cheating guards, cross-family second-opinion reviews, and high-rigor TDD workflows for Google Antigravity.**
+<h1 align="center">Priima Engineering Kit (<code>priima-kit</code>)</h1>
 
-Prompt-only AI coding rules fail silently: agents add `@ts-ignore`, `.skip` failing tests, swallow errors in empty `catch {}` blocks, or tunnel-vision inside a single model family. `priima-kit` pairs lean, on-demand engineering skills with **executable Node.js guardrails**, **automated tests**, and **read-only cross-family verification** (OpenAI Codex CLI + quota-capped Claude).
+<p align="center">
+  <strong>Deterministic anti-cheating guards, cross-family second-opinion reviews, and high-rigor TDD workflows for Google Antigravity.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/kairasystems/priima-kit/actions/workflows/ci.yml"><img src="https://github.com/kairasystems/priima-kit/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node >= 20" />
+  <img src="https://img.shields.io/badge/dependencies-zero-informational.svg" alt="Zero Dependencies" />
+</p>
 
 ---
 
+Prompt-only AI coding rules fail silently: agents add `@ts-ignore`, `.skip` failing tests, swallow errors in empty `catch {}` blocks, or tunnel-vision inside a single model family. `priima-kit` pairs lean, on-demand engineering skills with **executable zero-dependency Node.js guardrails**, **automated tests**, and **read-only cross-family verification** (OpenAI Codex CLI + quota-capped Claude).
+
 ## Why `priima-kit`?
 
-- **Mechanical checks beat prose:** Ships with `command-guard.mjs` (`PreToolUse` hook), `floor-guard.mjs` (diff-scoped anti-cheating gate), and `second-opinion.mjs` (cross-family runner), backed by `39` automated assertions in `scripts/test-guards.mjs`.
-- **Zero background bloat:** User-invoked slash skills load **0 tokens** until called; always-on `rules/AGENTS.md` stays under **2 KB**.
-- **Cross-family blind-spot detection without quota burn:** Runs primary work on Gemini 4, then pulls read-only second opinions from OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`) or quota-capped Claude (`claude-sonnet-5-5`, `16 KiB` cap) while blocking `ultra` delegation by default.
-- **Composable by design:** Plays cleanly alongside `egm-planf3-pipeline` (full 5-phase spec-to-XML builds), `impeccable` (UI craft), and `security-audit`.
+- **Mechanical checks beat prose:** Ships with [`command-guard.mjs`](scripts/command-guard.mjs) (`PreToolUse` hook), [`floor-guard.mjs`](scripts/floor-guard.mjs) (diff-scoped anti-cheating gate), and [`second-opinion.mjs`](scripts/second-opinion.mjs) (cross-family runner), verified by `44` automated assertions in [`scripts/test-guards.mjs`](scripts/test-guards.mjs).
+- **Zero background bloat:** User-invoked slash skills load **0 tokens** until called; always-on [`rules/AGENTS.md`](rules/AGENTS.md) stays under **2 KB**.
+- **Cross-family blind-spot detection without quota burn:** Runs primary work on Gemini 4, then pulls read-only second opinions from OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`) or quota-capped Claude (`claude-sonnet-5-5`, `16 KiB` cap) while blocking `ultra` task delegation by default.
+- **Composable by design:** Never competes with dedicated multi-phase spec pipelines, UI craft skills, or security-audit plugins already installed in your workspace.
+
+---
+
+## Prerequisites
+
+- **Standalone guard scripts & tests** (`command-guard.mjs`, `floor-guard.mjs`, `npm test`): **Node.js `>= 20`** and **`git`** (usable in any repo or CI pipeline, zero npm dependencies).
+- **Antigravity plugin install & Claude presets** (`claude-fast`, `claude-deep`, `claude-opus`): **`agy` CLI** (Google Antigravity).
+- **OpenAI Codex presets** (`fast`, `diff`, `deep`, `visual`, `triage`): **`codex` CLI** signed in to OpenAI/ChatGPT.
 
 ---
 
 ## Quick Start (30 Seconds)
 
 ```bash
-# 1. Clone and run the self-test suite (requires Node >= 18 and git)
+# 1. Clone and run the self-test suite (zero dependencies)
 git clone https://github.com/kairasystems/priima-kit.git
 cd priima-kit
-node scripts/test-guards.mjs
+npm test
 
 # 2. Validate strict plugin manifest & install into Antigravity
 agy plugin validate . --strict
@@ -31,17 +52,35 @@ agy plugin list
 
 ---
 
+## What `floor-guard.mjs` Catches
+
+Run `node scripts/floor-guard.mjs --base main` before merge or in CI. It inspects your branch diff (committed + staged + unstaged + untracked files) and exits `1` on shortcuts without ever printing line contents (so secrets cannot leak into logs):
+
+```text
+floor-guard: 4 floor violation(s):
+  [silenced-checker] src/bad.ts:1
+  [unfinished-work] src/bad.ts:2
+  [test-made-easier] src/app.test.ts:2
+  [assertion-removed] src/app.test.ts:2 (removed)
+
+Fix the violations or route intentional exceptions through CONSTRAINTS.md with owner + expiry.
+```
+
+Supports `.constraintsignore` glob patterns at the repository root to exclude generated fixtures or vendored paths.
+
+---
+
 ## End-to-End Workflow
 
 ```text
-/before-building  ──>  /grill-domain  ──>  [tdd-seams (single session) OR egm-planf3-pipeline (5-phase XML)]
+/before-building  ──>  /grill-domain  ──>  tdd-seams (or external spec pipeline)
 (0 tools / 4x4)        (GLOSSARY + ADR)    + constraints-guard + diagnose-loop + doubt-interrogate
                                            + [PreToolUse: command-guard.mjs]
                                                                │
                                                                v
 /no-comments  ──>  /two-axis-review  ──>  cross-family-review  ──>  /retro-evolve
-(Comment Sicko)    (floor-guard +          (Codex / Claude           (Level 2: INV/DOM ->
-                    Standards || Spec)      read-only 2nd opinion)    ratcheted checks & 1-change skills)
+(Comment Sicko)    (floor-guard +          (Codex / Claude           (Level 2: machinery & domain
+                    Standards || Spec)      read-only 2nd opinion)    checks + 1-change skills)
 ```
 
 ---
@@ -51,37 +90,39 @@ agy plugin list
 ### 11 Skills (`skills/`)
 
 - **User-invoked (`disable-model-invocation: true`, 0 background token cost):**
-  - `priima-router` — Task router + 5-step Phase Boundary context-hygiene decision tree
-  - `before-building` — Instant 1–3 consequential choices filter (0 tools) or `4x4` taste extraction
-  - `grill-domain` — Frontier interview + `GLOSSARY.md` / `GLOSSARY-MAP.md` + scenario testing + verbatim ADRs + throwaway prototypes
-  - `no-comments` — Comment bloat removal and `MUST KILL` workaround root-cause audit (`priima-comment-sicko`)
-  - `two-axis-review` — `floor-guard.mjs` + parallel Standards & Spec review (`Freq x Impact`, including untracked files) + optional Cross-Family axis
-  - `retro-evolve` — Level 2 post-session learning loop (`INV`/`DOM` audit, `no-prose` claim classification, ratcheted checks, 6-month skill filter)
+  - [`priima-router`](skills/priima-router/SKILL.md) — Task router + 5-step Phase Boundary context-hygiene decision tree
+  - [`before-building`](skills/before-building/SKILL.md) — Instant 1–3 consequential choices filter (0 tools) or `4x4` taste extraction
+  - [`grill-domain`](skills/grill-domain/SKILL.md) — Frontier interview + `GLOSSARY.md` / `GLOSSARY-MAP.md` + scenario testing + verbatim ADRs + throwaway prototypes
+  - [`no-comments`](skills/no-comments/SKILL.md) — Comment bloat removal and `MUST KILL` workaround root-cause audit (`priima-comment-sicko`)
+  - [`two-axis-review`](skills/two-axis-review/SKILL.md) — `floor-guard.mjs` + parallel Standards & Spec review (`Freq x Impact`, including untracked files) + optional Cross-Family axis
+  - [`retro-evolve`](skills/retro-evolve/SKILL.md) — Level 2 post-session learning loop (machinery `INV` vs. domain/rules `DOM` audit, `no-prose` claim classification, ratcheted checks, 6-month skill filter)
 - **Model-invoked (on demand):**
-  - `constraints-guard` — `CONSTRAINTS.md` quality bar, `floor-guard.mjs` enforcement, and official-doc verification
-  - `tdd-seams` — Deep modules + vertical-slice Red-Green TDD at agreed seams
-  - `diagnose-loop` — 6-phase debugging loop (mandatory failing repro command before theorizing)
-  - `doubt-interrogate` — Blind doubt (`CLAIM -> EXTRACT -> DOUBT -> RECONCILE`), executed `/interrogate`, `decisions`, and `risky-changes`
-  - `cross-family-review` — Read-only second opinions via OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna`) and `16 KiB`-capped Claude (`claude-sonnet-5-5`, `claude-opus-5-5`)
+  - [`constraints-guard`](skills/constraints-guard/SKILL.md) — `CONSTRAINTS.md` quality bar, `floor-guard.mjs` enforcement, and official-doc verification
+  - [`tdd-seams`](skills/tdd-seams/SKILL.md) — Deep modules + vertical-slice Red-Green TDD at agreed seams
+  - [`diagnose-loop`](skills/diagnose-loop/SKILL.md) — 6-phase debugging loop (mandatory failing repro command before theorizing)
+  - [`doubt-interrogate`](skills/doubt-interrogate/SKILL.md) — Blind doubt (`CLAIM -> EXTRACT -> DOUBT -> RECONCILE`), executed `interrogate` mode, `decisions`, and `risky-changes`
+  - [`cross-family-review`](skills/cross-family-review/SKILL.md) — Read-only second opinions via OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna`) and `16 KiB`-capped Claude (`claude-sonnet-5-5`, `claude-opus-5-5`)
 
 ### 4 Fresh-Context Subagents (`agents/`)
 
-- `priima-comment-sicko` — Strips comment bloat and flags workarounds with `MUST KILL`
-- `priima-standards-reviewer` — Axis 1: `CODING_STANDARDS.md` + 12 Fowler code smells (`Freq x Impact`)
-- `priima-spec-reviewer` — Axis 2: Spec compliance, missing requirements, and scope creep
-- `priima-inventive-catalyst` — TRIZ-based Goldfish architecture critic for breaking false compromises
+- [`priima-comment-sicko`](agents/priima-comment-sicko.md) — Strips comment bloat and flags workarounds with `MUST KILL`
+- [`priima-standards-reviewer`](agents/priima-standards-reviewer.md) — Axis 1: `CODING_STANDARDS.md` + 12 Fowler code smells (`Freq x Impact`)
+- [`priima-spec-reviewer`](agents/priima-spec-reviewer.md) — Axis 2: Spec compliance, missing requirements, and scope creep
+- [`priima-inventive-catalyst`](agents/priima-inventive-catalyst.md) — TRIZ-based fresh-context (*Goldfish*) architecture critic for breaking false compromises
 
 ### Hook, Deterministic Scripts & Templates
 
-- `hooks.json` + `scripts/command-guard.mjs` — `PreToolUse` safety hook blocking catastrophic shell commands (`rm -rf /`, `git push --force`, `DROP DATABASE`, `curl | sh`)
-- `scripts/floor-guard.mjs` — Diff-scoped anti-cheating gate catching `@ts-ignore`, `eslint-disable`, `# noqa`, `.skip`, empty `catch {}`, and loosened `CONSTRAINTS.md` thresholds (without leaking secret values)
-- `scripts/second-opinion.mjs` — Read-only cross-family runner with `--dry-run`, `ultra` guard, inline diff+untracked extraction, and `16 KiB` Claude quota cap
-- `scripts/test-guards.mjs` — Automated test suite (`39` assertions) covering all three scripts
-- `references/` — `coding-standards-template.md`, `constraints-template.md`, `writing-for-agents.md`
+- [`hooks.json`](hooks.json) + [`scripts/command-guard.mjs`](scripts/command-guard.mjs) — `PreToolUse` safety hook blocking catastrophic shell commands regardless of flag order (`rm -rf /`, `Remove-Item C:\ -Recurse -Force`, `git push --force origin main`, `DROP DATABASE`, `curl | sh`)
+- [`scripts/floor-guard.mjs`](scripts/floor-guard.mjs) — Diff-scoped anti-cheating gate catching `@ts-ignore`, `eslint-disable`, `# noqa`, `.skip`, empty `catch {}`, deleted tests/assertions, and loosened `CONSTRAINTS.md` thresholds
+- [`scripts/second-opinion.mjs`](scripts/second-opinion.mjs) — Read-only cross-family runner with `--dry-run`, `ultra` guard, single net diff extraction (committed + staged + unstaged + untracked), and `16 KiB` Claude quota cap
+- [`scripts/test-guards.mjs`](scripts/test-guards.mjs) — Automated test suite (`44` assertions) covering all three scripts
+- `references/` — [`coding-standards-template.md`](references/coding-standards-template.md), [`constraints-template.md`](references/constraints-template.md), [`writing-for-agents.md`](references/writing-for-agents.md)
 
 ---
 
 ## Cross-Family Runner Examples (`second-opinion.mjs`)
+
+Any preset model or reasoning effort can be overridden with `--model <id>` and `--effort <level>`:
 
 ```bash
 # Everyday branch diff review on OpenAI Codex (gpt-6.2-sol @ medium, 500k context)
@@ -108,14 +149,15 @@ node scripts/second-opinion.mjs --preset diff --base main --dry-run
 
 - [`mattpocock/skills`](https://github.com/mattpocock/skills) — Frontier grilling, domain modeling (`GLOSSARY.md` / ADRs), seam-based TDD, two-axis code review, and Level 2 retrospectives
 - [`cursor/plugins` (`pstack`)](https://github.com/cursor/plugins) — `no-prose` claim classification, `no-comments`, and structured debugging loops
-- [`google/elephant-goldfish-model`](https://github.com/google/elephant-goldfish-model) — Fresh-context Goldfish review isolation and TRIZ architectural critique
+- [`google/elephant-goldfish-model`](https://github.com/google/elephant-goldfish-model) — Fresh-context (*Goldfish*) review isolation and TRIZ architectural critique
 - [`addyosmani/agent-skills`](https://github.com/addyosmani/agent-skills) — Specification-first engineering and agent-first CLI ergonomics
-- [`google-research/harness2`](https://github.com/google-research/harness2) — Fail-closed deterministic verification loops
+- [`google-research/harness2`](https://github.com/google-research/harness2) — Recursive agent harnessing and iterative skill/harness evolution
 - [`neon-solutions/copybook`](https://github.com/neon-solutions/copybook) — Minimal, verifiable agent documentation
 - [`davidondrej/skills`](https://github.com/davidondrej/skills) — Cross-model review discipline
 
 ---
 
-## License
+## Security & License
 
-[MIT](LICENSE) © 2026 Mika Odell
+- Report vulnerabilities privately per [SECURITY.md](SECURITY.md).
+- Licensed under [MIT](LICENSE) © 2026 Mika Odell / [Kaira Systems](https://github.com/kairasystems).

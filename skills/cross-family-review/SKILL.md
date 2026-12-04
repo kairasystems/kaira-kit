@@ -27,31 +27,31 @@ Always invoke via the deterministic wrapper script (`scripts/second-opinion.mjs`
 
 ## Commands
 
-`<SCRIPT>` = `~/.gemini/config/plugins/priima-kit/scripts/second-opinion.mjs` (Windows PowerShell: `"$env:USERPROFILE\.gemini\config\plugins\priima-kit\scripts\second-opinion.mjs"` or `<PLUGIN_ROOT>/scripts/second-opinion.mjs`).
+Default `<PLUGIN_ROOT>` after `agy plugin install`: `~/.gemini/config/plugins/priima-kit` (Windows PowerShell: `$env:USERPROFILE\.gemini\config\plugins\priima-kit`).
 
 1. **Everyday branch diff review on OpenAI quota (`gpt-6.2-sol` @ `medium`):**
-   ```powershell
-   node "<SCRIPT>" --preset diff --base main
+   ```bash
+   node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset diff --base main
    ```
 2. **Uncommitted working-tree review (fast, `gpt-6.2-sol` @ `low`):**
-   ```powershell
-   node "<SCRIPT>" --preset fast --uncommitted
+   ```bash
+   node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset fast --uncommitted
    ```
 3. **Deep architecture / blind-doubt critique (`gpt-6.2-astra` @ `medium` or `high`):**
-   ```powershell
-   node "<SCRIPT>" --preset deep --effort medium --file docs/designs/feature.md --prompt "Adversarial review: find unstated assumptions, failure modes, and simpler designs."
+   ```bash
+   node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset deep --effort medium --file docs/designs/feature.md --prompt "Adversarial review: find unstated assumptions, failure modes, and simpler designs."
    ```
 4. **Visual / UI screenshot QA (`gpt-6.1-terra` @ `medium`):**
-   ```powershell
-   node "<SCRIPT>" --preset visual --image path/to/screenshot.png --prompt "Audit visual hierarchy, clipping, alignment, contrast, and broken UI states."
+   ```bash
+   node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset visual --image path/to/screenshot.png --prompt "Audit visual hierarchy, clipping, alignment, contrast, and broken UI states."
    ```
 5. **Surgical low-quota Claude second opinion (`claude-sonnet-5-5-medium`, max 16 KiB):**
-   ```powershell
-   node "<SCRIPT>" --preset claude-fast --file src/core/billing.ts --prompt "Check invariant violations and subtle edge cases."
+   ```bash
+   node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset claude-fast --file src/core/billing.ts --prompt "Check invariant violations and subtle edge cases."
    ```
 6. **Dry-run check (verify exact model/effort/payload bytes before spending quota):**
-   ```powershell
-   node "<SCRIPT>" --preset deep --file docs/designs/feature.md --dry-run
+   ```bash
+   node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset deep --file docs/designs/feature.md --dry-run
    ```
 
 ## Hard Rules

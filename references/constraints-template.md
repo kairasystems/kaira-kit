@@ -14,7 +14,7 @@ Last reviewed: YYYY-MM-DD by @owner
 |---|---|---|---|
 | Types | Zero type errors | `tsc --noEmit` / `mypy .` | every edit |
 | Lint | Zero lint errors | `npm run lint` / `ruff check` | every edit |
-| Floor | No shortcuts to green | `node scripts/floor-guard.mjs` | task end, PR |
+| Floor | No shortcuts to green | `node "<PLUGIN_ROOT>/scripts/floor-guard.mjs"` | task end, PR |
 | Coverage | Changed lines >= 80% | `vitest run --coverage` / `pytest --cov` | task end, CI |
 | Security: deps | Nothing high or above | `osv-scanner scan source -r .` | CI |
 

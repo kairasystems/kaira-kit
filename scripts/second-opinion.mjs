@@ -244,10 +244,10 @@ function extractGitDiff(opts) {
     return runGit(['show', '--patch', '--stat', opts.commit]);
   }
   if (opts.base) {
-    const branchDiff = runGit(['diff', `${opts.base}...HEAD`]);
-    const worktreeDiff = runGit(['diff']);
+    const mergeBase = runGit(['merge-base', opts.base, 'HEAD']).trim();
+    const trackedDiff = runGit(['diff', mergeBase, '--']);
     const untracked = collectUntracked();
-    return [branchDiff, worktreeDiff, untracked].filter(Boolean).join('\n');
+    return [trackedDiff, untracked].filter(Boolean).join('\n');
   }
   if (opts.uncommitted) {
     const staged = runGit(['diff', '--cached']);

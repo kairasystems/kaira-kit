@@ -28,4 +28,4 @@ Align on **what** we are building and **shared domain language** before implemen
 - When UI feel or state behavior cannot be settled on paper, spin up 2-3 contrasting throwaway prototypes on a `prototype/<name>` branch (or real-app renders) to compare side by side.
 - Stop when the frontier is empty and the user confirms shared understanding, then offer:
   1. Direct implementation with `tdd-seams`
-  2. Full pipeline via `egm-planf3-pipeline` (plus optional `priima-inventive-catalyst` TRIZ check)
+  2. Full multi-phase spec pipeline if installed (plus optional `priima-inventive-catalyst` TRIZ architecture critique)

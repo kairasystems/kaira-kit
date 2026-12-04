@@ -14,12 +14,18 @@ const RULES = [
   },
   {
     id: 'win-root-delete',
-    pattern: /(?:Remove-Item|ri|del|rd|rmdir)\b[^\r\n]*?(?:-Recurse|-r|-Force|\/s|\/q)[^\r\n]*?(?:[A-Za-z]:\\(?:["'\s]|$|Windows\b|Users\\?["'\s])|\$env:USERPROFILE\b["'\s]*$)/im,
+    match: (cmd) =>
+      /\b(?:Remove-Item|ri|del|rd|rmdir)\b/i.test(cmd) &&
+      /(?:^|\s)(?:-Recurse|-r|-Force|\/s|\/q)(?=\s|$)/i.test(cmd) &&
+      /(?:^|[\s"'])[A-Za-z]:\\(?:["'\s]|$|Windows\b|Users\\?(?:["'\s]|$))|\$env:USERPROFILE\b(?:["'\s]|$)/i.test(cmd),
     why: 'destructive Windows deletion targeting drive root, Windows, or Users profile',
   },
   {
     id: 'force-push-protected',
-    pattern: /\bgit\s+push\b[^\r\n]*(?:--force(?:-if-includes)?(?=\s|$)|\s-f\b)[^\r\n]*\b(?:main|master|prod|production)\b/im,
+    match: (cmd) =>
+      /\bgit\s+push\b/i.test(cmd) &&
+      /(?:--force(?:-if-includes)?(?=\s|$)|\s-f(?=\s|$))/i.test(cmd) &&
+      /\b(?:main|master|prod|production)\b/i.test(cmd),
     why: 'force-pushing to a protected branch (main/master/prod)',
   },
   {
@@ -85,7 +91,8 @@ if (!cmd) {
 }
 
 for (const rule of RULES) {
-  if (rule.pattern.test(cmd)) {
+  const matched = rule.match ? rule.match(cmd) : rule.pattern.test(cmd);
+  if (matched) {
     process.stdout.write(
       JSON.stringify({
         decision: 'deny',

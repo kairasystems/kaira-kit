@@ -17,7 +17,7 @@ A diff can pass Standards and fail Spec (or vice versa). Never merge or rerank f
    ```
    Record exact output and exit code.
 3. **Locate sources:**
-   - **Standards:** Find `CODING_STANDARDS.md`, `CONTRIBUTING.md`, or repo style docs.
+   - **Standards:** Find `CODING_STANDARDS.md`, `CONTRIBUTING.md`, or repo style docs (if none exist, see [coding-standards-template.md](../../references/coding-standards-template.md)).
    - **Spec:** Find the originating spec/ticket (`docs/designs/*.md`, issue ref in commits, `.scratch/`, or ask user; if none, Spec axis reports `"No spec available"`).
 4. **Spawn both reviewers in parallel (fresh contexts):**
    - `priima-standards-reviewer`: pass both diff/untracked commands (`git diff --merge-base <fixed-point>` and `git ls-files --others --exclude-standard`), commit list, and standards file paths.

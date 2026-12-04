@@ -29,7 +29,9 @@ node "<PLUGIN_ROOT>/scripts/floor-guard.mjs"
 ```
 
 - Exit `0`: clean.
-- Exit `1`: fix the reported violations (`silenced-checker`, `unfinished-work`, `test-made-easier`, `assertion-removed`, `constraints-weakened`, `new-exception`) or route an intentional exception with Owner + Expiry. Never weaken `CONSTRAINTS.md` to pass.
+- Exit `1`: fix the reported violations (`silenced-checker`, `unfinished-work`, `test-made-easier`, `test-deleted`, `assertion-removed`, `rule-removed`, `threshold-removed`, `threshold-loosened`, `threshold-changed`, `new-exception`) or route an intentional exception through `CONSTRAINTS.md` with Owner + Expiry. Never weaken `CONSTRAINTS.md` to pass.
+- Exit `2`: operational error (not inside a git work tree, or base ref not found — pass `--base <ref>`).
+- Optional exclusions: add glob patterns (one per line, `#` for comments) to `.constraintsignore` at repo root to skip generated fixtures or vendored files.
 
 ## Part C: Source-Driven Framework Verification
 

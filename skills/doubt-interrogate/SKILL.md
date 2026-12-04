@@ -17,7 +17,7 @@ Pick the mode matching the risk:
 4. **RECONCILE:** Classify each finding in order: `Contract misread -> Valid + actionable -> Valid trade-off -> Noise`.
 5. **STOP:** Stop on trivial findings, 3 cycles, or **doubt theater** (2+ cycles with substantive findings and 0 actionable).
 
-## Mode 2: Executed Interrogation (`/interrogate`)
+## Mode 2: Executed Interrogation (`interrogate`)
 - Spawn a fresh adversary on the diff/plan with one rule: **prove every finding by running a real command, failing test, or repro script**. Drop style preferences and unexecuted speculation.
 - Re-run each reported command yourself to verify before reporting findings.
 

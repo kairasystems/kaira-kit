@@ -6,7 +6,7 @@
 3. **Mechanical checks beat prose:** Keep project `AGENTS.md` tiny (navigation pointers only). Put judgement-call rules in `CODING_STANDARDS.md` (read during review, not implementation).
 4. **Domain language & ADRs:** Read `GLOSSARY.md` and relevant `docs/adr/` before changing domain logic; never silently violate an ADR.
 5. **Fresh context for verification:** Delegate reviews, comment audits, and large-input/small-answer lookups to fresh subagents.
-6. **Respect existing pipelines:** Compose with `egm-planf3-pipeline` (full Phase 1-5 spec-to-XML builds), `impeccable` (UI craft), and `security-audit` (deep security); never compete with them.
+6. **Compose, don't compete:** Yield to any dedicated multi-phase spec pipeline, UI craft, or security-audit skill installed in the workspace.
 
 ## Skill Trigger Map
 - Route task or check phase boundary / context hygiene: `priima-router`
