@@ -1,0 +1,486 @@
+#!/usr/bin/env node
+/**
+ * second-opinion.mjs — Deterministic read-only cross-family review runner for priima-kit.
+ *
+ * Bridges Antigravity (Gemini 4 primary) to:
+ *   1. OpenAI Codex CLI (separate ChatGPT/OpenAI quota; 0% Antigravity quota)
+ *      - diff   : gpt-6.2-sol   @ medium (500k ctx, everyday diff/code review)
+ *      - fast   : gpt-6.2-sol   @ low    (500k ctx, rapid sanity check)
+ *      - deep   : gpt-6.2-astra @ high   (272k ctx, hard bugs & architecture critique)
+ *      - visual : gpt-6.1-terra @ medium (500k ctx, UI/screenshot QA via --image)
+ *      - triage : gpt-6-luna    @ low    (272k ctx, ultra-cheap read-only triage)
+ *   2. Antigravity Claude CLI (strictly bounded single-shot read-only calls)
+ *      - claude-fast : claude-sonnet-5-5-medium
+ *      - claude-deep : claude-sonnet-5-5-high
+ *      - claude-opus : claude-opus-5-5-medium (rare tie-breaker)
+ *
+ * Guardrails:
+ *   - Read-only always (Codex: --sandbox read-only --ephemeral --ignore-user-config;
+ *     Claude/agy: --sandbox --disable-slash-commands --print-timeout).
+ *   - Extracts git diffs (including untracked text files) in Node and sends inline for a
+ *     fast, single-turn review with zero Windows sandbox shell failures and lower quota burn.
+ *   - Blocks `--effort ultra` unless `--allow-ultra` is explicitly passed.
+ *   - Enforces a 16 KiB default payload cap on Claude calls to protect scarce quota.
+ *   - Pipes prompt via closed stdin to `codex exec -` so non-TTY child runs never hang.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const PRESETS = {
+  diff: { provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium' },
+  fast: { provider: 'codex', model: 'gpt-6.2-sol', effort: 'low' },
+  deep: { provider: 'codex', model: 'gpt-6.2-astra', effort: 'high' },
+  visual: { provider: 'codex', model: 'gpt-6.1-terra', effort: 'medium' },
+  triage: { provider: 'codex', model: 'gpt-6-luna', effort: 'low' },
+  'claude-fast': { provider: 'claude', model: 'claude-sonnet-5-5', effort: 'medium' },
+  'claude-deep': { provider: 'claude', model: 'claude-sonnet-5-5', effort: 'high' },
+  'claude-opus': { provider: 'claude', model: 'claude-opus-5-5', effort: 'medium' },
+};
+
+const CODEX_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+const CLAUDE_EFFORTS = new Set(['low', 'medium', 'high']);
+
+function buildPreamble(allowTools) {
+  const lines = [
+    'ROLE: Read-only cross-family second-opinion reviewer.',
+    'RULES:',
+    '- Do NOT modify files or assume you should apply patches.',
+  ];
+  if (!allowTools) {
+    lines.push('- All required context is provided inline below. Answer directly without running shell commands or inspecting external tools.');
+  }
+  lines.push(
+    '- Assume the primary author may have blind spots; do NOT flatter or pad.',
+    '- Report only concrete defects, missing edge cases, hidden coupling, contract violations, or simpler alternatives.',
+    '- Cite exact file paths/lines when present. If there are no material issues, say "NO_MATERIAL_ISSUES" in one line.'
+  );
+  return lines.join('\n');
+}
+
+function usage() {
+  return `Usage: node second-opinion.mjs [options]
+
+Presets (--preset, default: diff):
+  diff         Codex gpt-6.2-sol   @ medium  (everyday diff & code review, 500k ctx)
+  fast         Codex gpt-6.2-sol   @ low     (rapid check, 500k ctx)
+  deep         Codex gpt-6.2-astra @ high    (hard bugs & architecture critique)
+  visual       Codex gpt-6.1-terra @ medium  (UI / screenshot QA with --image)
+  triage       Codex gpt-6-luna    @ low     (cheapest bulk read-only check)
+  claude-fast  Claude Sonnet 5.5   @ medium  (surgical 2nd-family check, 16 KiB cap)
+  claude-deep  Claude Sonnet 5.5   @ high    (deep spec/arch critique, 16 KiB cap)
+  claude-opus  Claude Opus 5.5     @ medium  (rare tie-breaker, 16 KiB cap)
+
+Options:
+  --preset <name>       Preset name (default: diff)
+  --model <id>          Override model id
+  --effort <level>      Override reasoning effort (low|medium|high|xhigh|max|ultra)
+  --allow-ultra         Required to opt into --effort ultra (blocked by default)
+  --allow-tools         Permit read-only workspace inspection in Codex (passes elevated sandbox on Windows)
+  --prompt <text>       Review instructions / question
+  --prompt-file <path>  Read review prompt from UTF-8 file
+  --file <path>         Attach file contents into review payload (repeatable)
+  --image <path>        Attach image file (Codex only, repeatable)
+  --uncommitted         Extract & review uncommitted working-tree changes (incl. untracked files)
+  --base <ref>          Extract & review git diff against <ref> (e.g. main)
+  --commit <sha>        Extract & review git diff of a single commit
+  --cwd <dir>           Working directory (default: current directory)
+  --timeout <sec>       Timeout in seconds (default: 180 codex, 90 claude)
+  --max-bytes <n>       Payload byte limit (default: 16384 claude, 262144 codex)
+  --out <path>          Also save final review text to <path>
+  --dry-run             Print resolved command JSON without calling any model
+  -h, --help            Show this help`;
+}
+
+function fail(msg, code = 2) {
+  process.stderr.write(`[second-opinion] ERROR: ${msg}\n`);
+  process.exit(code);
+}
+
+function parseArgs(argv) {
+  const opts = {
+    preset: 'diff',
+    model: null,
+    effort: null,
+    allowUltra: false,
+    allowTools: false,
+    prompt: null,
+    promptFile: null,
+    files: [],
+    images: [],
+    uncommitted: false,
+    base: null,
+    commit: null,
+    cwd: process.cwd(),
+    timeout: null,
+    maxBytes: null,
+    out: null,
+    dryRun: false,
+    help: false,
+  };
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const next = () => {
+      if (i + 1 >= argv.length) fail(`Missing value for ${arg}`);
+      return argv[++i];
+    };
+    switch (arg) {
+      case '-h':
+      case '--help':
+        opts.help = true;
+        break;
+      case '--preset':
+        opts.preset = next();
+        break;
+      case '--model':
+        opts.model = next();
+        break;
+      case '--effort':
+        opts.effort = next().toLowerCase();
+        break;
+      case '--allow-ultra':
+        opts.allowUltra = true;
+        break;
+      case '--allow-tools':
+        opts.allowTools = true;
+        break;
+      case '--prompt':
+        opts.prompt = next();
+        break;
+      case '--prompt-file':
+        opts.promptFile = next();
+        break;
+      case '--file':
+        opts.files.push(next());
+        break;
+      case '--image':
+        opts.images.push(next());
+        break;
+      case '--uncommitted':
+        opts.uncommitted = true;
+        break;
+      case '--base':
+        opts.base = next();
+        break;
+      case '--commit':
+        opts.commit = next();
+        break;
+      case '--cwd':
+        opts.cwd = path.resolve(next());
+        break;
+      case '--timeout': {
+        const n = Number(next());
+        if (!Number.isFinite(n) || n <= 0) fail('--timeout must be a positive number of seconds');
+        opts.timeout = Math.floor(n);
+        break;
+      }
+      case '--max-bytes': {
+        const n = Number(next());
+        if (!Number.isFinite(n) || n <= 0) fail('--max-bytes must be a positive integer');
+        opts.maxBytes = Math.floor(n);
+        break;
+      }
+      case '--out':
+        opts.out = path.resolve(next());
+        break;
+      case '--dry-run':
+        opts.dryRun = true;
+        break;
+      default:
+        fail(`Unknown argument: ${arg}`);
+    }
+  }
+  return opts;
+}
+
+function resolveClaudeModelId(baseModel, effort) {
+  const cleaned = baseModel.replace(/-(low|medium|high)$/, '');
+  return `${cleaned}-${effort}`;
+}
+
+function isLikelyText(buf) {
+  const limit = Math.min(buf.length, 4096);
+  for (let i = 0; i < limit; i++) {
+    if (buf[i] === 0) return false;
+  }
+  return true;
+}
+
+function extractGitDiff(opts) {
+  const runGit = (args) => {
+    try {
+      return execFileSync('git', args, {
+        cwd: opts.cwd,
+        encoding: 'utf8',
+        maxBuffer: 10 * 1024 * 1024,
+      });
+    } catch (err) {
+      fail(`git ${args.join(' ')} failed: ${err.stderr || err.message}`);
+    }
+  };
+
+  const collectUntracked = () => {
+    const raw = runGit(['ls-files', '--others', '--exclude-standard']);
+    const files = raw.split(/\r?\n/).filter(Boolean);
+    const sections = [];
+    for (const rel of files) {
+      const full = path.resolve(opts.cwd, rel);
+      if (!fs.existsSync(full) || !fs.statSync(full).isFile()) continue;
+      const buf = fs.readFileSync(full);
+      if (!isLikelyText(buf)) {
+        sections.push(`--- /dev/null\n+++ b/${rel}\n(binary untracked file omitted, ${buf.length} bytes)`);
+        continue;
+      }
+      const lines = buf.toString('utf8').split(/\r?\n/).map((l) => `+${l}`).join('\n');
+      sections.push(`--- /dev/null\n+++ b/${rel}\n${lines}`);
+    }
+    return sections.join('\n');
+  };
+
+  if (opts.commit) {
+    return runGit(['show', '--patch', '--stat', opts.commit]);
+  }
+  if (opts.base) {
+    const branchDiff = runGit(['diff', `${opts.base}...HEAD`]);
+    const worktreeDiff = runGit(['diff']);
+    const untracked = collectUntracked();
+    return [branchDiff, worktreeDiff, untracked].filter(Boolean).join('\n');
+  }
+  if (opts.uncommitted) {
+    const staged = runGit(['diff', '--cached']);
+    const unstaged = runGit(['diff']);
+    const untracked = collectUntracked();
+    return [staged, unstaged, untracked].filter(Boolean).join('\n');
+  }
+  return '';
+}
+
+function buildPayload(opts, customPrompt, diffText) {
+  const parts = [buildPreamble(opts.allowTools)];
+
+  if (customPrompt) {
+    parts.push(`\n## Instructions\n${customPrompt.trim()}`);
+  } else if (diffText) {
+    parts.push('\n## Instructions\nReview the attached diff for bugs, edge cases, contract breaks, security issues, and unnecessary complexity.');
+  }
+
+  for (const filePath of opts.files) {
+    const resolved = path.resolve(opts.cwd, filePath);
+    if (!fs.existsSync(resolved)) {
+      fail(`Attached --file not found: ${resolved}`);
+    }
+    const content = fs.readFileSync(resolved, 'utf8');
+    const rel = path.relative(opts.cwd, resolved) || path.basename(resolved);
+    parts.push(`\n## File: ${rel}\n\`\`\`\n${content}\n\`\`\``);
+  }
+
+  if (diffText) {
+    parts.push(`\n## Git Diff\n\`\`\`diff\n${diffText}\n\`\`\``);
+  }
+
+  return parts.join('\n');
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.help) {
+    process.stdout.write(`${usage()}\n`);
+    process.exit(0);
+  }
+
+  const presetCfg = PRESETS[opts.preset];
+  if (!presetCfg) {
+    fail(`Unknown preset "${opts.preset}". Valid presets: ${Object.keys(PRESETS).join(', ')}`);
+  }
+
+  const provider = presetCfg.provider;
+  const model = opts.model || presetCfg.model;
+  const effort = opts.effort || presetCfg.effort;
+
+  const gitModes = [opts.uncommitted, Boolean(opts.base), Boolean(opts.commit)].filter(Boolean).length;
+  if (gitModes > 1) {
+    fail('Use at most one of --uncommitted, --base, or --commit.');
+  }
+
+  if (effort === 'ultra' && !opts.allowUltra) {
+    fail(
+      'Effort "ultra" is blocked by default because it triggers automatic task delegation and burns quota alongside Antigravity. Use "medium" or "high", or pass --allow-ultra explicitly.'
+    );
+  }
+  if (provider === 'codex' && !CODEX_EFFORTS.has(effort)) {
+    fail(`Invalid Codex effort "${effort}". Allowed: ${[...CODEX_EFFORTS].join(', ')}`);
+  }
+  if (provider === 'claude' && !CLAUDE_EFFORTS.has(effort)) {
+    fail(`Invalid Claude effort "${effort}". Allowed: ${[...CLAUDE_EFFORTS].join(', ')}`);
+  }
+  if (provider === 'claude' && opts.images.length > 0) {
+    fail('--image attachments are supported on Codex presets (use --preset visual with gpt-6.1-terra).');
+  }
+
+  for (const imgPath of opts.images) {
+    const resolved = path.resolve(opts.cwd, imgPath);
+    if (!fs.existsSync(resolved)) {
+      fail(`Attached --image not found: ${resolved}`);
+    }
+  }
+
+  let customPrompt = opts.prompt || '';
+  if (opts.promptFile) {
+    const resolvedPromptFile = path.resolve(opts.cwd, opts.promptFile);
+    if (!fs.existsSync(resolvedPromptFile)) {
+      fail(`--prompt-file not found: ${resolvedPromptFile}`);
+    }
+    const fileText = fs.readFileSync(resolvedPromptFile, 'utf8');
+    customPrompt = customPrompt ? `${customPrompt}\n\n${fileText}` : fileText;
+  }
+
+  const hasGitReviewMode = gitModes === 1;
+  if (!customPrompt && !hasGitReviewMode && opts.files.length === 0 && opts.images.length === 0) {
+    fail('Nothing to review. Provide --prompt, --prompt-file, --file, --image, or one of --uncommitted / --base / --commit.');
+  }
+
+  const timeoutSec = opts.timeout ?? (provider === 'claude' ? 90 : 180);
+  const maxBytes = opts.maxBytes ?? (provider === 'claude' ? 16384 : 262144);
+
+  const diffText = hasGitReviewMode ? extractGitDiff(opts) : '';
+  if (hasGitReviewMode && !diffText.trim() && !customPrompt && opts.files.length === 0) {
+    fail('Selected git diff is empty.');
+  }
+
+  const payload = buildPayload(opts, customPrompt, diffText);
+  const payloadBytes = Buffer.byteLength(payload, 'utf8');
+  if (payloadBytes > maxBytes) {
+    const hint =
+      provider === 'claude'
+        ? 'Narrow the diff/file to protect Claude quota, switch to --preset diff (Codex gpt-6.2-sol, 500k ctx), or pass --max-bytes explicitly.'
+        : 'Narrow the input or pass --max-bytes explicitly.';
+    fail(`Payload (${payloadBytes} bytes) exceeds ${provider} limit (${maxBytes} bytes). ${hint}`);
+  }
+
+  const tmpOutFile = path.join(
+    os.tmpdir(),
+    `priima-second-opinion-${crypto.randomBytes(6).toString('hex')}.txt`
+  );
+
+  let command = '';
+  let args = [];
+  let resolvedModel = model;
+
+  if (provider === 'codex') {
+    command = 'codex';
+    args = [
+      'exec',
+      '--ignore-user-config',
+      '--ephemeral',
+      '--skip-git-repo-check',
+      '-s',
+      'read-only',
+      '-m',
+      model,
+      '-c',
+      `model_reasoning_effort="${effort}"`,
+      '-C',
+      opts.cwd,
+      '-o',
+      tmpOutFile,
+    ];
+    if (opts.allowTools && process.platform === 'win32') {
+      args.push('-c', 'windows.sandbox="elevated"');
+    }
+    for (const imgPath of opts.images) {
+      args.push('-i', path.resolve(opts.cwd, imgPath));
+    }
+    args.push('-');
+  } else {
+    command = 'agy';
+    resolvedModel = resolveClaudeModelId(model, effort);
+    args = [
+      '--model',
+      resolvedModel,
+      '--sandbox',
+      '--disable-slash-commands',
+      '--print-timeout',
+      `${timeoutSec}s`,
+      '-p',
+      payload,
+    ];
+  }
+
+  if (opts.dryRun) {
+    const plan = {
+      provider,
+      preset: opts.preset,
+      model: resolvedModel,
+      effort,
+      mode: `${provider}-inline-read-only`,
+      allowTools: opts.allowTools,
+      command,
+      args: provider === 'claude' ? [...args.slice(0, -1), `<payload:${payloadBytes}B>`] : args,
+      cwd: opts.cwd,
+      timeoutSec,
+      maxBytes,
+      payloadBytes,
+    };
+    process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
+    process.exit(0);
+  }
+
+  process.stderr.write(
+    `[second-opinion] provider=${provider} preset=${opts.preset} model=${resolvedModel} effort=${effort} bytes=${payloadBytes}\n`
+  );
+
+  try {
+    const spawnOpts = {
+      cwd: opts.cwd,
+      encoding: 'utf8',
+      timeout: timeoutSec * 1000,
+      maxBuffer: 10 * 1024 * 1024,
+      stdio: provider === 'claude' ? ['ignore', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'],
+    };
+    if (provider === 'codex') {
+      spawnOpts.input = payload;
+    }
+
+    const res = spawnSync(command, args, spawnOpts);
+
+    if (res.error) {
+      if (res.error.code === 'ENOENT') {
+        fail(`Executable "${command}" not found on PATH.`);
+      }
+      fail(`Failed running "${command}": ${res.error.message}`);
+    }
+
+    if (res.status !== 0) {
+      const detail = (res.stderr || res.stdout || '').trim();
+      fail(`"${command}" exited with status ${res.status}${detail ? `:\n${detail}` : ''}`, res.status || 1);
+    }
+
+    let finalText = '';
+    if (provider === 'codex' && fs.existsSync(tmpOutFile)) {
+      finalText = fs.readFileSync(tmpOutFile, 'utf8').trim();
+    }
+    if (!finalText) {
+      finalText = (res.stdout || '').trim();
+    }
+
+    if (opts.out) {
+      fs.mkdirSync(path.dirname(opts.out), { recursive: true });
+      fs.writeFileSync(opts.out, `${finalText}\n`, 'utf8');
+    }
+
+    process.stdout.write(`${finalText}\n`);
+  } finally {
+    if (fs.existsSync(tmpOutFile)) {
+      try {
+        fs.unlinkSync(tmpOutFile);
+      } catch {
+        // Ignore temp cleanup race on Windows.
+      }
+    }
+  }
+}
+
+main();

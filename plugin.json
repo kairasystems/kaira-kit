@@ -1,0 +1,15 @@
+{
+  "name": "priima-kit",
+  "displayName": "Priima Engineering Kit",
+  "version": "1.2.0",
+  "description": "High-rigor Antigravity engineering bundle combining domain grilling, deep-module TDD, anti-cheating floor guards, comment/workaround elimination, two-axis review, cross-family Codex/Claude second opinions, and Level 2 self-evolving retros.",
+  "author": {
+    "name": "Mika Odell"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Route this task with priima-router and tell me the tightest workflow to ship it cleanly",
+    "Run two-axis-review and floor-guard on my current branch diff against main",
+    "Run cross-family-review on my uncommitted diff using OpenAI Codex gpt-6.2-sol"
+  ]
+}
