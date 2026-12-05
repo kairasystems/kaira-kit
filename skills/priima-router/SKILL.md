@@ -14,7 +14,8 @@ Pick the lightest workflow that protects quality. Never run two competing main r
 |---|---|
 | Tiny, obvious 1-file fix | Implement directly, run checks, verify real output. |
 | Raw idea needing instant sense-check | `before-building` (zero tools, 1-3 consequential choices) or `before-building` in `4x4` mode. |
-| Medium/complex feature needing domain clarity or UI feel | `grill-domain` -> then `tdd-seams` (single session) or an installed multi-phase spec pipeline. |
+| Huge, foggy multi-session initiative | `horizon-map` (reframe -> decision frontier -> dual-shape -> vertical slices) -> `tdd-seams`. |
+| Medium/complex single-session feature needing domain clarity or UI feel | `grill-domain` -> then `tdd-seams` (single session) or an installed multi-phase spec pipeline. |
 | Full UI craft / redesign | Dedicated installed UI craft skill, if present. |
 | Deep security review | Dedicated installed security-audit skill, if present. |
 | Quality bar setup or framework API verification | `constraints-guard`. |

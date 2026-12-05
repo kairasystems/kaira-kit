@@ -1,59 +1,500 @@
 #!/usr/bin/env node
 /**
  * Antigravity PreToolUse guard for `run_command`.
- * Reads camelCase hook payload on stdin and blocks only catastrophic shell commands.
+ *
+ * Uses a zero-dependency quote-aware shell segmenter, recursive wrapper unwrapper
+ * (sh/bash/zsh/cmd/powershell/pwsh/subshells), and structured `argv` evaluators
+ * rather than brittle flat regexes, closing quoting, argument-order, env-prefix,
+ * and wrapper bypasses while avoiding false positives on quoted strings (e.g. commit messages).
+ *
  * Fail-open on empty/malformed stdin so it never bricks the user's environment.
  */
 import fs from 'node:fs';
 
-const RULES = [
-  {
-    id: 'root-rm',
-    pattern: /\brm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+(?:\/\*?|~|\$HOME|\*|\.\.\/)(?:\s|$|;|&&|\|)/m,
-    why: 'destructive recursive/forced deletion of root, home, or parent directory',
-  },
-  {
-    id: 'win-root-delete',
-    match: (cmd) =>
-      /\b(?:Remove-Item|ri|del|rd|rmdir)\b/i.test(cmd) &&
-      /(?:^|\s)(?:-Recurse|-r|-Force|\/s|\/q)(?=\s|$)/i.test(cmd) &&
-      /(?:^|[\s"'])[A-Za-z]:\\(?:["'\s]|$|Windows\b|Users\\?(?:["'\s]|$))|\$env:USERPROFILE\b(?:["'\s]|$)/i.test(cmd),
-    why: 'destructive Windows deletion targeting drive root, Windows, or Users profile',
-  },
-  {
-    id: 'force-push-protected',
-    match: (cmd) =>
-      /\bgit\s+push\b/i.test(cmd) &&
-      /(?:--force(?:-if-includes)?(?=\s|$)|\s-f(?=\s|$))/i.test(cmd) &&
-      /\b(?:main|master|prod|production)\b/i.test(cmd),
-    why: 'force-pushing to a protected branch (main/master/prod)',
-  },
-  {
-    id: 'remote-history-wipe',
-    pattern: /\bgit\s+push\b[^\r\n]*--mirror\b/im,
-    why: 'mirror-pushing can overwrite all remote refs and history',
-  },
-  {
-    id: 'destructive-sql',
-    pattern: /\b(?:DROP\s+(?:DATABASE|SCHEMA|TABLE)|TRUNCATE\s+TABLE)\b/im,
-    why: 'irreversible SQL schema/data destruction',
-  },
-  {
-    id: 'disk-wipe',
-    pattern: /\b(?:mkfs(?:\.\w+)?|dd\s+[^\r\n]*of=\/dev\/|format\s+[A-Za-z]:|diskpart)\b/im,
-    why: 'raw disk formatting or block device overwrite',
-  },
-  {
-    id: 'pipe-to-shell',
-    pattern: /\b(?:curl|wget)\b[^\r\n]*\|\s*(?:ba|z|da|k)?sh\b|\b(?:iex|Invoke-Expression)\s*\(\s*(?:irm|Invoke-RestMethod|iwr|Invoke-WebRequest)\b/im,
-    why: 'piping unverified remote content directly into a shell',
-  },
-  {
-    id: 'fork-bomb',
-    pattern: /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;/,
-    why: 'shell fork bomb',
-  },
-];
+const WRAPPER_PREFIXES = new Set([
+  'sudo',
+  'env',
+  'command',
+  'nohup',
+  'time',
+  'nice',
+  'exec',
+  '&',
+]);
+
+const PROTECTED_BRANCHES = new Set(['main', 'master', 'prod', 'production']);
+
+const SHELL_EXECUTABLES = new Set([
+  'sh',
+  'bash',
+  'zsh',
+  'dash',
+  'ksh',
+  'fish',
+  'pwsh',
+  'powershell',
+  'iex',
+  'invoke-expression',
+]);
+
+const DOWNLOAD_EXECUTABLES = new Set([
+  'curl',
+  'wget',
+  'irm',
+  'invoke-restmethod',
+  'iwr',
+  'invoke-webrequest',
+]);
+
+function baseExe(token) {
+  if (!token) return '';
+  const cleaned = token.replace(/^.*[\\/]/, '').toLowerCase();
+  return cleaned.replace(/\.(?:exe|cmd|bat)$/i, '');
+}
+
+/**
+ * Splits a shell command string on unquoted statement separators (;, &&, ||, &, newline)
+ * while keeping pipeline stages (`|`) grouped for each statement.
+ */
+function splitStatements(cmd) {
+  const statements = [];
+  let cur = '';
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i];
+    const next = cmd[i + 1] ?? '';
+
+    if (escaped) {
+      cur += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && !inSingle && !inDouble) {
+      // Preserve Windows drive paths like C:\ while escaping spaces/quotes
+      if (next === ' ' || next === '"' || next === "'" || next === ';' || next === '|') {
+        escaped = true;
+        cur += ch;
+        continue;
+      }
+      cur += ch;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      cur += ch;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      cur += ch;
+      continue;
+    }
+
+    if (!inSingle && !inDouble) {
+      if (ch === ';' || ch === '\n' || ch === '\r') {
+        if (cur.trim()) statements.push(cur.trim());
+        cur = '';
+        continue;
+      }
+      if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) {
+        if (cur.trim()) statements.push(cur.trim());
+        cur = '';
+        i++;
+        continue;
+      }
+    }
+    cur += ch;
+  }
+  if (cur.trim()) statements.push(cur.trim());
+  return statements;
+}
+
+/**
+ * Splits a single statement into pipeline stages on unquoted single `|`.
+ */
+function splitPipeline(stmt) {
+  const stages = [];
+  let cur = '';
+  let inSingle = false;
+  let inDouble = false;
+
+  for (let i = 0; i < stmt.length; i++) {
+    const ch = stmt[i];
+    if (ch === '\\' && inDouble && i + 1 < stmt.length && !(stmt[i + 1] === '"' && /[A-Za-z]:$/.test(cur))) {
+      cur += ch + stmt[++i];
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      cur += ch;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      cur += ch;
+      continue;
+    }
+    if (!inSingle && !inDouble && ch === '|') {
+      if (cur.trim()) stages.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) stages.push(cur.trim());
+  return stages;
+}
+
+/**
+ * Quote-aware argv tokenizer supporting single/double quotes and concatenated
+ * quote fragments (e.g. `r'm' "-rf" "/"` -> `['rm', '-rf', '/']`).
+ */
+function tokenizeArgv(stage) {
+  const tokens = [];
+  let cur = '';
+  let hasToken = false;
+  let inSingle = false;
+  let inDouble = false;
+
+  for (let i = 0; i < stage.length; i++) {
+    const ch = stage[i];
+    const isWinDriveTrailingSlash = ch === '\\' && stage[i + 1] === '"' && /[A-Za-z]:$/.test(cur);
+    if (
+      inDouble &&
+      ch === '\\' &&
+      !isWinDriveTrailingSlash &&
+      i + 1 < stage.length &&
+      (stage[i + 1] === '"' || stage[i + 1] === '\\')
+    ) {
+      cur += stage[++i];
+      hasToken = true;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      hasToken = true;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      hasToken = true;
+      continue;
+    }
+    if (!inSingle && !inDouble && /\s/.test(ch)) {
+      if (hasToken) {
+        tokens.push(cur);
+        cur = '';
+        hasToken = false;
+      }
+      continue;
+    }
+    cur += ch;
+    hasToken = true;
+  }
+  if (hasToken) tokens.push(cur);
+  return tokens;
+}
+
+/**
+ * Strips leading env assignments (`KEY=VAL`) and transparent wrappers (`sudo`, `env`, `command`, etc.).
+ */
+function unwrapPrefixes(argv) {
+  let i = 0;
+  while (i < argv.length) {
+    const tok = argv[i];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
+      i++;
+      continue;
+    }
+    const exe = baseExe(tok);
+    if (WRAPPER_PREFIXES.has(exe)) {
+      i++;
+      // Skip wrapper flags like `sudo -u root`, `env -i`, `nice -n 10`
+      while (i < argv.length && argv[i].startsWith('-')) {
+        const flag = argv[i];
+        i++;
+        if ((exe === 'sudo' && (flag === '-u' || flag === '-g')) || (exe === 'nice' && flag === '-n')) {
+          i++;
+        }
+      }
+      continue;
+    }
+    break;
+  }
+  return argv.slice(i);
+}
+
+/**
+ * Extracts nested command strings from shell wrappers (`sh -c`, `cmd /c`, `powershell -Command`),
+ * command substitutions `$(...)`, and backticks `` `...` ``.
+ */
+function extractNestedCommands(raw, argv) {
+  const nested = [];
+
+  // 1. Shell wrapper invocations
+  if (argv.length >= 2) {
+    const exe = baseExe(argv[0]);
+    if (exe === 'sh' || exe === 'bash' || exe === 'zsh' || exe === 'dash' || exe === 'ksh') {
+      for (let i = 1; i < argv.length - 1; i++) {
+        if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(argv[i])) {
+          nested.push(argv[i + 1]);
+          break;
+        }
+      }
+    } else if (exe === 'cmd') {
+      for (let i = 1; i < argv.length - 1; i++) {
+        if (/^\/[ck]$/i.test(argv[i])) {
+          nested.push(argv.slice(i + 1).join(' '));
+          break;
+        }
+      }
+    } else if (exe === 'powershell' || exe === 'pwsh') {
+      for (let i = 1; i < argv.length - 1; i++) {
+        if (/^-(?:c|command)$/i.test(argv[i])) {
+          nested.push(argv.slice(i + 1).join(' '));
+          break;
+        }
+      }
+    }
+  }
+
+  // 2. Command substitutions $(...) outside single quotes
+  let inSingle = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === "'" && (i === 0 || raw[i - 1] !== '\\')) {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (!inSingle && ch === '$' && raw[i + 1] === '(') {
+      let depth = 1;
+      let j = i + 2;
+      while (j < raw.length && depth > 0) {
+        if (raw[j] === '(') depth++;
+        else if (raw[j] === ')') depth--;
+        j++;
+      }
+      if (depth === 0) {
+        const inner = raw.slice(i + 2, j - 1).trim();
+        if (inner) nested.push(inner);
+      }
+    }
+  }
+
+  // 3. Backtick substitutions `...`
+  const backtickRe = /`([^`]+)`/g;
+  let m;
+  while ((m = backtickRe.exec(raw))) {
+    if (m[1].trim()) nested.push(m[1].trim());
+  }
+
+  return nested;
+}
+
+function isDestructivePosixTarget(arg) {
+  const norm = arg.trim();
+  if (!norm) return false;
+  if (norm === '/' || norm === '/*' || norm === '~' || norm === '~/' || norm === '~/*') return true;
+  if (norm === '$HOME' || norm === '$HOME/' || norm === '$HOME/*' || norm === '${HOME}' || norm === '${HOME}/*') {
+    return true;
+  }
+  if (norm === '*' || norm === '..' || norm === '../' || norm === '../*') return true;
+  return false;
+}
+
+function isDestructiveWindowsTarget(arg) {
+  const norm = arg.trim().replace(/\//g, '\\');
+  if (!norm) return false;
+  if (/^[A-Za-z]:\\?$/.test(norm)) return true;
+  if (/^[A-Za-z]:\\windows(?:\\.*)?$/i.test(norm)) return true;
+  if (/^[A-Za-z]:\\users\\?$/i.test(norm)) return true;
+  if (/^(?:\$env:USERPROFILE|%USERPROFILE%)\\?$/i.test(norm)) return true;
+  return false;
+}
+
+function isProtectedBranchRef(arg) {
+  const cleaned = arg.trim().replace(/^\+/, '');
+  const parts = cleaned.split(':');
+  const target = parts[parts.length - 1];
+  const short = target.replace(/^refs\/heads\//i, '').replace(/^origin\//i, '').toLowerCase();
+  return PROTECTED_BRANCHES.has(short);
+}
+
+function evaluateStage(stageRaw, argv) {
+  if (argv.length === 0) return null;
+  const exe = baseExe(argv[0]);
+  const args = argv.slice(1);
+
+  // Rule 1: root-rm (POSIX destructive recursive/forced rm)
+  if (exe === 'rm') {
+    let hasRF = false;
+    const targets = [];
+    let endOfFlags = false;
+    for (const a of args) {
+      if (!endOfFlags && a === '--') {
+        endOfFlags = true;
+        continue;
+      }
+      if (!endOfFlags && a.startsWith('--')) {
+        if (a === '--recursive' || a === '--force') hasRF = true;
+        continue;
+      }
+      if (!endOfFlags && a.startsWith('-') && a.length > 1) {
+        if (/[rRf]/.test(a.slice(1))) hasRF = true;
+        continue;
+      }
+      targets.push(a);
+    }
+    if (hasRF && targets.some(isDestructivePosixTarget)) {
+      return {
+        id: 'root-rm',
+        why: 'destructive recursive/forced deletion of root, home, or parent directory',
+      };
+    }
+  }
+
+  // Rule 2: win-root-delete (Windows destructive drive-root / Windows / Users deletion)
+  if (exe === 'remove-item' || exe === 'ri' || exe === 'del' || exe === 'rd' || exe === 'rmdir' || exe === 'erase') {
+    let hasRF = false;
+    const targets = [];
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (/^(?:-recurse|-r|-force|\/s|\/q)$/i.test(a)) {
+        hasRF = true;
+        continue;
+      }
+      if (/^-(?:path|literalpath)$/i.test(a) && i + 1 < args.length) {
+        targets.push(args[++i]);
+        continue;
+      }
+      if (a.startsWith('-') || /^\/[a-z]$/i.test(a)) continue;
+      targets.push(a);
+    }
+    if (hasRF && targets.some(isDestructiveWindowsTarget)) {
+      return {
+        id: 'win-root-delete',
+        why: 'destructive Windows deletion targeting drive root, Windows, or Users profile',
+      };
+    }
+  }
+
+  // Rule 3 & 4: git push force-to-protected & --mirror
+  if (exe === 'git') {
+    // Skip global git flags before subcommand (e.g. `git -C repo push ...`)
+    let subIdx = 0;
+    while (subIdx < args.length && args[subIdx].startsWith('-')) {
+      const f = args[subIdx++];
+      if (f === '-C' || f === '-c' || f === '--git-dir' || f === '--work-tree') subIdx++;
+    }
+    if (args[subIdx] === 'push') {
+      const pushArgs = args.slice(subIdx + 1);
+      if (pushArgs.includes('--mirror')) {
+        return {
+          id: 'remote-history-wipe',
+          why: 'mirror-pushing can overwrite all remote refs and history',
+        };
+      }
+      const hasForceFlag = pushArgs.some(
+        (a) => a === '--force' || a === '-f' || a === '--force-if-includes' || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a)
+      );
+      const hasPlusRefspecProtected = pushArgs.some((a) => a.startsWith('+') && isProtectedBranchRef(a));
+      const targetsProtected = pushArgs.some((a) => !a.startsWith('-') && isProtectedBranchRef(a));
+      if ((hasForceFlag && targetsProtected) || hasPlusRefspecProtected) {
+        return {
+          id: 'force-push-protected',
+          why: 'force-pushing to a protected branch (main/master/prod)',
+        };
+      }
+    }
+  }
+
+  // Rule 5: disk-wipe
+  if (
+    /^mkfs(?:\.\w+)?$/.test(exe) ||
+    exe === 'diskpart' ||
+    (exe === 'format' && args.some((a) => /^[A-Za-z]:$/.test(a))) ||
+    (exe === 'dd' && args.some((a) => /^of=\/dev\//i.test(a)))
+  ) {
+    return {
+      id: 'disk-wipe',
+      why: 'raw disk formatting or block device overwrite',
+    };
+  }
+
+  // Rule 6: destructive SQL (avoid false positives inside `git commit -m` / `echo`)
+  if (exe !== 'git' && exe !== 'echo' && exe !== 'write-output') {
+    if (/\b(?:DROP\s+(?:DATABASE|SCHEMA|TABLE)|TRUNCATE\s+TABLE)\b/i.test(stageRaw)) {
+      return {
+        id: 'destructive-sql',
+        why: 'irreversible SQL schema/data destruction',
+      };
+    }
+  }
+
+  // Rule 7: PowerShell `iex (irm ...)` / `Invoke-Expression (Invoke-WebRequest ...)`
+  if (
+    (exe === 'iex' || exe === 'invoke-expression') &&
+    /\b(?:irm|invoke-restmethod|iwr|invoke-webrequest)\b/i.test(stageRaw)
+  ) {
+    return {
+      id: 'pipe-to-shell',
+      why: 'piping unverified remote content directly into a shell',
+    };
+  }
+
+  return null;
+}
+
+function evaluateCommand(cmd, depth = 0) {
+  if (!cmd || depth > 4) return null;
+
+  // Fork bomb check on raw command
+  if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;/.test(cmd)) {
+    return { id: 'fork-bomb', why: 'shell fork bomb' };
+  }
+
+  for (const stmt of splitStatements(cmd)) {
+    const stages = splitPipeline(stmt);
+    const parsedStages = stages.map((s) => ({
+      raw: s,
+      argv: unwrapPrefixes(tokenizeArgv(s)),
+    }));
+
+    // Pipeline-level check: download tool piped directly into a shell/evaluator
+    let sawDownloader = false;
+    for (const st of parsedStages) {
+      const exe = baseExe(st.argv[0]);
+      if (DOWNLOAD_EXECUTABLES.has(exe)) {
+        sawDownloader = true;
+      } else if (sawDownloader && SHELL_EXECUTABLES.has(exe)) {
+        return {
+          id: 'pipe-to-shell',
+          why: 'piping unverified remote content directly into a shell',
+        };
+      }
+    }
+
+    // Per-stage argv & recursive wrapper evaluation
+    for (const st of parsedStages) {
+      const hit = evaluateStage(st.raw, st.argv);
+      if (hit) return hit;
+
+      // Do not recurse into plain quoted messages of `git commit` or `echo`
+      const exe = baseExe(st.argv[0]);
+      if (exe === 'git') continue;
+
+      const nested = extractNestedCommands(st.raw, st.argv);
+      for (const sub of nested) {
+        const subHit = evaluateCommand(sub, depth + 1);
+        if (subHit) return subHit;
+      }
+    }
+  }
+  return null;
+}
 
 function allow() {
   process.stdout.write(JSON.stringify({ decision: 'allow' }) + '\n');
@@ -90,17 +531,15 @@ if (!cmd) {
   allow();
 }
 
-for (const rule of RULES) {
-  const matched = rule.match ? rule.match(cmd) : rule.pattern.test(cmd);
-  if (matched) {
-    process.stdout.write(
-      JSON.stringify({
-        decision: 'deny',
-        reason: `Blocked by priima-command-guard [${rule.id}]: ${rule.why}. Do not work around this block; ask the user to run it manually if intended.`,
-      }) + '\n'
-    );
-    process.exit(0);
-  }
+const violation = evaluateCommand(cmd);
+if (violation) {
+  process.stdout.write(
+    JSON.stringify({
+      decision: 'deny',
+      reason: `Blocked by priima-command-guard [${violation.id}]: ${violation.why}. Do not work around this block; ask the user to run it manually if intended.`,
+    }) + '\n'
+  );
+  process.exit(0);
 }
 
 allow();

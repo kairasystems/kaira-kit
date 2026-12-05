@@ -10,8 +10,9 @@
 
 ## Skill Trigger Map
 - Route task or check phase boundary / context hygiene: `priima-router`
-- Instant 1-3 consequential choices (no tools) or 4x4 taste extraction: `before-building`
-- Clarify requirements + `GLOSSARY.md` + ADRs + throwaway prototypes: `grill-domain`
+- Instant 1-3 choices (no tools) or 4x4 taste extraction: `before-building`
+- Multi-session foggy work (reframe -> frontier -> slices): `horizon-map`
+- Clarify requirements + `GLOSSARY.md` + ADRs + prototypes: `grill-domain`
 - Quality bar (`CONSTRAINTS.md`), `floor-guard`, or official-doc citations: `constraints-guard`
 - Deep modules & vertical-slice seam TDD: `tdd-seams`
 - Hard bugs or performance regressions (red loop before theorizing): `diagnose-loop`
