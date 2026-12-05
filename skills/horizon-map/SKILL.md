@@ -46,6 +46,10 @@ Keep the map ultra-lean — an **index**, never a dump. Full reasoning lives onl
 ## Decided
 - [<Closed Decision Title>](link): <1-line gist of the locked decision>
 
+## Frontier (Open Decision Tickets)
+<!-- Required for local docs/maps/ trackers; omit on GitHub Issues where open child issues are queried natively -->
+- [<Open Decision Title>](link) — `<type>` (`HITL`|`AFK`, ready | blocked by `<Title>`)
+
 ## Fog (Not Yet Specifiable)
 - <In-scope uncertainty that is still too coarse to phrase as a sharp question>
 
@@ -84,3 +88,17 @@ Once `## Fog` is empty and no open decision tickets remain:
    - Exact verification command(s) + `floor-guard.mjs`
    - Integration checkpoint every 2–3 slices
 3. Hand off slice #1 cleanly to `tdd-seams`.
+
+---
+
+## Session Exit: Copy-Paste `Next Session Prompt`
+
+At the end of **every** session (after charting, after closing 1 decision ticket, or after Stage 4 slice handoff), ALWAYS finish with a fenced `text` block titled **`Next Session Prompt`** containing a single self-contained prompt the user can copy straight into a fresh session:
+- **While frontier tickets remain:**
+  ```text
+  /horizon-map Work the next frontier ticket on <map-path-or-issue-url>: "<Next Ticket Title>" (<ticket-path-or-url>).
+  ```
+- **When Fog & Frontier are empty (Stage 4 handoff):**
+  ```text
+  Implement Slice 1 ("<Slice 1 Title>") from <map-path-or-issue-url> using tdd-seams and verify with floor-guard.mjs.
+  ```

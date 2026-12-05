@@ -1,7 +1,7 @@
 {
   "name": "priima-kit",
   "displayName": "Priima Engineering Kit",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "High-rigor Antigravity engineering bundle combining domain grilling, deep-module TDD, anti-cheating floor guards, comment/workaround elimination, two-axis review, cross-family Codex/Claude second opinions, and Level 2 self-evolving retros.",
   "author": {
     "name": "Mika Odell"
