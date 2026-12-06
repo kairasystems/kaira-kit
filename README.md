@@ -147,7 +147,7 @@ node scripts/second-opinion.mjs --preset diff --base main --dry-run
 
 ## Acknowledgments
 
-`priima-kit` synthesizes and adapts engineering patterns from eight open-source agent skill and harness repositories:
+`priima-kit` synthesizes and adapts engineering patterns from nine open-source agent skill and harness repositories:
 
 - [`mattpocock/skills`](https://github.com/mattpocock/skills) — Frontier grilling, domain modeling (`GLOSSARY.md` / ADRs), seam-based TDD, two-axis code review, and Level 2 retrospectives
 - [`cursor/plugins` (`pstack`)](https://github.com/cursor/plugins) — `no-prose` claim classification, `no-comments`, and structured debugging loops
@@ -157,6 +157,7 @@ node scripts/second-opinion.mjs --preset diff --base main --dry-run
 - [`neon-solutions/copybook`](https://github.com/neon-solutions/copybook) — Minimal, verifiable agent documentation
 - [`davidondrej/skills`](https://github.com/davidondrej/skills) — Cross-model review discipline
 - [`ayghri/i-have-adhd`](https://github.com/ayghri/i-have-adhd) — Presentation-only action-first, low-friction human output rules
+- [`DeadInternetStudios/100x-engineer-skill`](https://github.com/DeadInternetStudios/100x-engineer-skill) — Must-not-break boundary/refusal checks, explicit finding triage, and reversible auto-decide/park ergonomics
 
 ---
 

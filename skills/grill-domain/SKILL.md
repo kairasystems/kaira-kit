@@ -20,6 +20,7 @@ Align on **what** we are building and **shared domain language** before implemen
   - Let the user defer any stuck question (keep it on the frontier and revisit later without losing it).
 - **Plain-text fallback** (only if no picker tool exists): use short scannable lines (`🔴 Q1 — **<title>**: <1-sentence question>` + `➡️ <recommended answer> — <1-line why>`).
 - If the user asks to slow down on a crux decision, switch to **one question at a time** until told otherwise.
+- **Auto-decide reversible trivia & park tangents:** Never ask about easy-to-reverse choices — decide and state `Going with A. Say if not.` Park off-topic ideas in one line (`Parked: <topic>`) and revisit them only at the end.
 - **Facts vs. Decisions:** Dispatch fresh background subagents to look up facts in the codebase; never ask the user what code already answers.
 
 ## 2. Inline Domain Modeling (`GLOSSARY.md` + `docs/adr/`)

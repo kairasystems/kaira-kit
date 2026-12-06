@@ -29,4 +29,5 @@ A diff can pass Standards and fail Spec (or vice versa). Never merge or rerank f
    - `## Spec` (Axis 2 findings, `Freq X / Impact Y`)
    - `## Cross-Family` (only if optional Axis 3 ran)
    - Cap visible findings to the **top 5 per axis** ranked by `Freq x Impact` (retain all remaining findings internally and note `+N more available` if truncated).
+   - When resolving findings, close each item with explicit triage: `Accept (<file/commit>)`, `Reject (<1-line reason>)`, or `Defer (<follow-up>)` — never vague "fixed".
    - End with a 1-line summary per axis.

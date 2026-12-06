@@ -14,6 +14,7 @@ Use these terms precisely: **module**, **interface**, **depth**, **seam**, **ada
 - **The interface is the test surface:** Test through the public seam, never internals.
 - **One adapter = hypothetical seam; two adapters = real seam.**
 - **Type discipline:** Make illegal states unrepresentable; validate untrusted data at boundaries; keep business logic pure and inject I/O dependencies.
+- **Must-not-break contract (stateful / money / billing / quota logic):** Name the 1 invariant that must never break, test boundary values (`0`, negative, fractional, past-limit), and assert explicit refusal behavior (throw or explicit error — never a silent no-op).
 
 ## 2. Vertical-Slice Red-Green Loop
 
