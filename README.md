@@ -22,7 +22,7 @@ Prompt-only AI coding rules fail silently: agents add `@ts-ignore`, `.skip` fail
 ## Why `priima-kit`?
 
 - **Mechanical checks beat prose:** Ships with [`command-guard.mjs`](scripts/command-guard.mjs) (quote-aware shell tokenizer, wrapper unwrapper, and `argv`-level `PreToolUse` hook), [`floor-guard.mjs`](scripts/floor-guard.mjs) (diff-scoped anti-cheating gate), and [`second-opinion.mjs`](scripts/second-opinion.mjs) (cross-family runner), verified by a `72`-assertion false-negative mutation corpus & false-positive allowlist in [`scripts/test-guards.mjs`](scripts/test-guards.mjs).
-- **Zero background bloat & cache-safe prefix:** 8/12 user-invoked slash skills load **0 tokens** until called; always-on [`rules/AGENTS.md`](rules/AGENTS.md) stays static and under **1.5 KB** so KV-cache prefixes stay warm.
+- **Zero background bloat & cache-safe prefix:** 8/12 user-invoked slash skills load **0 tokens** until called; always-on [`rules/AGENTS.md`](rules/AGENTS.md) stays static (~2 KB) so KV-cache prefixes stay warm.
 - **Cross-family blind-spot detection without quota burn:** Runs primary work on Gemini 4, then pulls read-only second opinions from OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`) or quota-capped Claude (`claude-sonnet-5-5`, `16 KiB` cap) while blocking `ultra` task delegation by default.
 - **Composable by design:** Never competes with dedicated multi-phase spec pipelines, UI craft skills, or security-audit plugins already installed in your workspace.
 
@@ -94,7 +94,7 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
   - [`priima-router`](skills/priima-router/SKILL.md) — Task router, `/effort` thinking-budget guide, and KV-cache-aware Phase Boundary context-hygiene tree
   - [`before-building`](skills/before-building/SKILL.md) — Instant 1–3 consequential choices filter (0 tools) or `4x4` taste extraction
   - [`horizon-map`](skills/horizon-map/SKILL.md) — Multi-session foggy initiative planner: Reframe Gate -> decision frontier (GitHub Issues or local `docs/maps/`) -> dual-shape architecture check + optional cross-family stress-test -> vertical 1-session TDD slices
-  - [`grill-domain`](skills/grill-domain/SKILL.md) — Frontier interview + `GLOSSARY.md` / `GLOSSARY-MAP.md` + scenario testing + verbatim ADRs + throwaway prototypes
+  - [`grill-domain`](skills/grill-domain/SKILL.md) — Click-first, priority-ranked frontier interview (`ask_question` cards with rationale) + `GLOSSARY.md` / `GLOSSARY-MAP.md` + scenario testing + verbatim ADRs + throwaway prototypes
   - [`no-comments`](skills/no-comments/SKILL.md) — Comment bloat removal and `MUST KILL` workaround root-cause audit (`priima-comment-sicko`)
   - [`two-axis-review`](skills/two-axis-review/SKILL.md) — `floor-guard.mjs` + parallel Standards & Spec review (`Freq x Impact`, including untracked files) + optional Cross-Family axis
   - [`cross-family-review`](skills/cross-family-review/SKILL.md) — Read-only second opinions via OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna`) and `16 KiB`-capped Claude (`claude-sonnet-5-5`, `claude-opus-5-5`)
@@ -147,7 +147,7 @@ node scripts/second-opinion.mjs --preset diff --base main --dry-run
 
 ## Acknowledgments
 
-`priima-kit` synthesizes and adapts engineering patterns from seven open-source agent skill and harness repositories:
+`priima-kit` synthesizes and adapts engineering patterns from eight open-source agent skill and harness repositories:
 
 - [`mattpocock/skills`](https://github.com/mattpocock/skills) — Frontier grilling, domain modeling (`GLOSSARY.md` / ADRs), seam-based TDD, two-axis code review, and Level 2 retrospectives
 - [`cursor/plugins` (`pstack`)](https://github.com/cursor/plugins) — `no-prose` claim classification, `no-comments`, and structured debugging loops
@@ -156,6 +156,7 @@ node scripts/second-opinion.mjs --preset diff --base main --dry-run
 - [`google-research/harness2`](https://github.com/google-research/harness2) — Recursive agent harnessing and iterative skill/harness evolution
 - [`neon-solutions/copybook`](https://github.com/neon-solutions/copybook) — Minimal, verifiable agent documentation
 - [`davidondrej/skills`](https://github.com/davidondrej/skills) — Cross-model review discipline
+- [`ayghri/i-have-adhd`](https://github.com/ayghri/i-have-adhd) — Presentation-only action-first, low-friction human output rules
 
 ---
 

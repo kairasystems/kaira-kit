@@ -8,11 +8,17 @@ disable-model-invocation: true
 
 Align on **what** we are building and **shared domain language** before implementation.
 
-## 1. Frontier Interview Loop
+## 1. Frontier Interview Loop (Low-Friction, Click-First)
 
-- Map decisions as a **design tree**. Ask the unsettled **frontier** (questions whose prerequisites are settled) in numbered rounds:
-  - `❓ **Q1** — **<title>**: <question>`
-  - `➡️ <recommended answer>` (worded so `"yes"` accepts it).
+- Map decisions as a **design tree** and ask the unsettled **frontier** (questions whose prerequisites are settled) in short rounds (1-4 questions).
+- **Rank every round by attention needed** (most important first):
+  - `🔴 Decide carefully` (hard to reverse / real trade-off) · `🎨 Your call` (taste/UX) · `🟡 Check` (clear default) · `🟢 Skim` (routine).
+- **Prefer clickable choices (`ask_question`):** When the harness provides a multiple-choice UI tool (e.g. `ask_question`), present each round as clickable options instead of walls of text:
+  - 1 short sentence per question (scannable, zero preamble).
+  - Put the recommended option first (`(Recommended)`) with a concise 1-line rationale/trade-off right in the option (`Label — why / trade-off`).
+  - Bundle `🟢 Skim` items into a single 1-click *"Accept recommended defaults for Skim items"* option so energy stays on `🔴`/`🎨` calls.
+  - Let the user defer any stuck question (keep it on the frontier and revisit later without losing it).
+- **Plain-text fallback** (only if no picker tool exists): use short scannable lines (`🔴 Q1 — **<title>**: <1-sentence question>` + `➡️ <recommended answer> — <1-line why>`).
 - If the user asks to slow down on a crux decision, switch to **one question at a time** until told otherwise.
 - **Facts vs. Decisions:** Dispatch fresh background subagents to look up facts in the codebase; never ask the user what code already answers.
 

@@ -5,7 +5,7 @@ description: "6-phase debugging loop (failing repro before theorizing) for bugs,
 
 # Diagnose Loop
 
-**Hard rule:** Never read code to theorize before Phase 1 produces a fast, deterministic red command. Redact all secrets as `<REDACTED>`.
+**Hard rule:** Never read code to theorize before Phase 1 produces a fast, deterministic red command. Redact all secrets as `<REDACTED>`. State current phase (`Phase X/6`) and report failures matter-of-factly as `Fail (file:line) -> Cause -> Fix`.
 
 ## The 6 Gated Phases
 
