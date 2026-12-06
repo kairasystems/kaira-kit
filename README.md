@@ -22,7 +22,7 @@ Prompt-only AI coding rules fail silently: agents add `@ts-ignore`, `.skip` fail
 ## Why `priima-kit`?
 
 - **Mechanical checks beat prose:** Ships with [`command-guard.mjs`](scripts/command-guard.mjs) (quote-aware shell tokenizer, wrapper unwrapper, and `argv`-level `PreToolUse` hook), [`floor-guard.mjs`](scripts/floor-guard.mjs) (diff-scoped anti-cheating gate), and [`second-opinion.mjs`](scripts/second-opinion.mjs) (cross-family runner), verified by a `72`-assertion false-negative mutation corpus & false-positive allowlist in [`scripts/test-guards.mjs`](scripts/test-guards.mjs).
-- **Zero background bloat:** User-invoked slash skills load **0 tokens** until called; always-on [`rules/AGENTS.md`](rules/AGENTS.md) stays under **2 KB**.
+- **Zero background bloat & cache-safe prefix:** 8/12 user-invoked slash skills load **0 tokens** until called; always-on [`rules/AGENTS.md`](rules/AGENTS.md) stays static and under **1.5 KB** so KV-cache prefixes stay warm.
 - **Cross-family blind-spot detection without quota burn:** Runs primary work on Gemini 4, then pulls read-only second opinions from OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`) or quota-capped Claude (`claude-sonnet-5-5`, `16 KiB` cap) while blocking `ultra` task delegation by default.
 - **Composable by design:** Never competes with dedicated multi-phase spec pipelines, UI craft skills, or security-audit plugins already installed in your workspace.
 
@@ -79,7 +79,7 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
                                                                                  + [PreToolUse: command-guard.mjs]
                                                                                        │
                                                                                        v
-/no-comments  ──>  /two-axis-review  ──>  cross-family-review  ──>  /retro-evolve
+/no-comments  ──>  /two-axis-review  ──>  /cross-family-review  ──>  /retro-evolve
 (Comment Sicko)    (floor-guard +          (Codex / Claude           (Level 2: machinery & domain
                     Standards || Spec)      read-only 2nd opinion)    checks + 1-change skills)
 ```
@@ -91,19 +91,19 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
 ### 12 Skills (`skills/`)
 
 - **User-invoked (`disable-model-invocation: true`, 0 background token cost):**
-  - [`priima-router`](skills/priima-router/SKILL.md) — Task router + 5-step Phase Boundary context-hygiene decision tree
+  - [`priima-router`](skills/priima-router/SKILL.md) — Task router, `/effort` thinking-budget guide, and KV-cache-aware Phase Boundary context-hygiene tree
   - [`before-building`](skills/before-building/SKILL.md) — Instant 1–3 consequential choices filter (0 tools) or `4x4` taste extraction
   - [`horizon-map`](skills/horizon-map/SKILL.md) — Multi-session foggy initiative planner: Reframe Gate -> decision frontier (GitHub Issues or local `docs/maps/`) -> dual-shape architecture check + optional cross-family stress-test -> vertical 1-session TDD slices
   - [`grill-domain`](skills/grill-domain/SKILL.md) — Frontier interview + `GLOSSARY.md` / `GLOSSARY-MAP.md` + scenario testing + verbatim ADRs + throwaway prototypes
   - [`no-comments`](skills/no-comments/SKILL.md) — Comment bloat removal and `MUST KILL` workaround root-cause audit (`priima-comment-sicko`)
   - [`two-axis-review`](skills/two-axis-review/SKILL.md) — `floor-guard.mjs` + parallel Standards & Spec review (`Freq x Impact`, including untracked files) + optional Cross-Family axis
-  - [`retro-evolve`](skills/retro-evolve/SKILL.md) — Level 2 post-session learning loop (machinery `INV` vs. domain/rules `DOM` audit, `no-prose` claim classification, ratcheted checks, 6-month skill filter)
+  - [`cross-family-review`](skills/cross-family-review/SKILL.md) — Read-only second opinions via OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna`) and `16 KiB`-capped Claude (`claude-sonnet-5-5`, `claude-opus-5-5`)
+  - [`retro-evolve`](skills/retro-evolve/SKILL.md) — Level 2 post-session learning loop (machinery `INV` vs. domain/rules `DOM` audit, `no-prose` & prefix-cache audit, ratcheted checks, 6-month skill filter)
 - **Model-invoked (on demand):**
   - [`constraints-guard`](skills/constraints-guard/SKILL.md) — `CONSTRAINTS.md` quality bar, `floor-guard.mjs` enforcement, and official-doc verification
   - [`tdd-seams`](skills/tdd-seams/SKILL.md) — Deep modules + vertical-slice Red-Green TDD at agreed seams
   - [`diagnose-loop`](skills/diagnose-loop/SKILL.md) — 6-phase debugging loop (mandatory failing repro command before theorizing)
   - [`doubt-interrogate`](skills/doubt-interrogate/SKILL.md) — Blind doubt (`CLAIM -> EXTRACT -> DOUBT -> RECONCILE`), executed `interrogate` mode, `decisions`, and `risky-changes`
-  - [`cross-family-review`](skills/cross-family-review/SKILL.md) — Read-only second opinions via OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna`) and `16 KiB`-capped Claude (`claude-sonnet-5-5`, `claude-opus-5-5`)
 
 ### 4 Fresh-Context Subagents (`agents/`)
 

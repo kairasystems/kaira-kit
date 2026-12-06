@@ -1,10 +1,6 @@
 ---
 name: constraints-guard
-description: >-
-  Set up CONSTRAINTS.md quality bars, run floor-guard.mjs to catch agent shortcuts
-  (suppressions, skipped tests, stubs, loosened thresholds), and verify framework APIs
-  against official docs with citations. Use when setting standards, checking a diff for
-  shortcuts, or writing framework-specific code even when code or diffs are pasted inline.
+description: "Set up CONSTRAINTS.md, run floor-guard.mjs to catch shortcuts (suppressions, .skip, stubs, loosened thresholds), and verify framework APIs against official docs. Applies even when code/diffs are pasted inline."
 ---
 
 # Constraints & Source Guard

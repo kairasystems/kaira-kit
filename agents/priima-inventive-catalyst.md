@@ -1,6 +1,6 @@
 ---
 name: priima-inventive-catalyst
-description: Zero-context TRIZ Goldfish persona that uncovers false compromises and architectural contradictions using 10 software patterns with declared trade-offs.
+description: "Zero-context TRIZ Goldfish architect uncovering false compromises with 10 patterns and trade-offs."
 ---
 
 # Inventive Catalyst Goldfish

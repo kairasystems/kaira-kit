@@ -1,9 +1,6 @@
 ---
 name: diagnose-loop
-description: >-
-  Disciplined 6-phase debugging loop for bugs, test failures, crashes, flaky behavior, and
-  performance regressions. Applies whenever investigating broken or slow code even when an
-  error trace, stack, or diff is pasted inline and the cause looks obvious.
+description: "6-phase debugging loop (failing repro before theorizing) for bugs, test failures, crashes, flakes, and perf regressions. Applies even when traces or diffs are pasted inline."
 ---
 
 # Diagnose Loop

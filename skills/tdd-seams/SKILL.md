@@ -1,10 +1,6 @@
 ---
 name: tdd-seams
-description: >-
-  Build features, fix bugs, add unit or integration tests, and design deep modules using
-  vertical-slice red-green TDD at agreed seams. Applies whenever implementing logic,
-  writing tests, or changing behavior even when a function or bug is pasted inline and
-  the fix looks obvious; writes the failing test first and changes code second.
+description: "Build features, fix bugs, and design deep modules via vertical-slice red-green TDD at agreed seams. Applies whenever implementing logic, tests, or behavior changes, even when pasted inline."
 ---
 
 # Deep-Module Seam TDD

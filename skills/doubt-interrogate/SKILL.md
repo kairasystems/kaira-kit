@@ -1,9 +1,6 @@
 ---
 name: doubt-interrogate
-description: >-
-  Adversarial verification for high-stakes decisions, plans, diffs, and risky changes:
-  in-flight blind doubt (CLAIM -> EXTRACT -> DOUBT -> RECONCILE), executed repro interrogation,
-  uncertain decisions audit, and live data verification for API/billing/filter changes.
+description: "Adversarial verification for high-stakes decisions, plans, diffs, and API/billing/filter changes: blind doubt, executed repro interrogation, uncertain decisions audit, and live data checks."
 ---
 
 # Doubt & Interrogate

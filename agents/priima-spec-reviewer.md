@@ -1,6 +1,6 @@
 ---
 name: priima-spec-reviewer
-description: Fresh read-only reviewer auditing a diff strictly against its originating spec or ticket for missing requirements, wrong behavior, and scope creep.
+description: "Read-only Axis 2 reviewer checking diff vs spec/ticket for missing requirements, bugs, and scope creep."
 ---
 
 # Spec Reviewer (Axis 2)

@@ -25,12 +25,18 @@ Pick the lightest workflow that protects quality. Never run two competing main r
 | Cross-family second opinion (OpenAI Codex / low-quota Claude / visual QA) | `cross-family-review`. |
 | Rough session, paused/abandoned work, or recurring friction | `retro-evolve`. |
 
+## Effort & Cache Discipline
+
+- **Thinking tokens are never cached:** Use `/effort low` for mechanical/1-file edits, `medium` *(default)* for normal `tdd-seams` work, and `high` only for hard `diagnose-loop`, `horizon-map`, or subtle architecture/concurrency.
+- **Protect the prefix cache:** Never toggle MCP servers or manually hop models mid-chat (use Orchestrator for plan/execute phases; change MCP/plugins only between chats).
+- **Keep history lean:** Reference files with `@file` or `Ctrl+L` instead of pasting big logs; use `/btw` for side questions and **Undo to this point** instead of arguing with a bad turn.
+
 ## Phase Boundary Context Hygiene Tree
 
 At the end of a phase (grilling, planning, build, QA), check top-to-bottom; first **YES** wins:
 
-1. **Continue?** Next phase needs this session as a primary source AND smart zone (< ~150k tokens) has room -> stay put.
-2. **`/clear`?** Prior exploration/dead-ends are disposable (e.g., tickets/XML are written) -> empty the window for free.
-3. **`/handoff`?** Switching harness, directory, colleague, or forking a side task mid-phase -> write portable handoff.
-4. **Subagent?** Bounded AFK task with large input and small output (review, audit, lookup) -> fresh subagent.
-5. **`/compact`?** Relevant context, same workspace, staying in the loop -> compact with an explicit focus instruction.
+1. **Continue (warm ~95% cache)?** Same task/feature continues and context is clean -> stay put.
+2. **`/compact <focus>`?** Same task, chat getting heavy -> compact proactively before auto-compact with explicit retention criteria (decisions, file paths, failing tests).
+3. **Subagent?** Bounded read-heavy task with large input and small output (review, audit, lookup) -> fresh subagent.
+4. **`/clear` / new chat (cold start, NOT free)?** Only at a true topic/phase boundary where stale context degrades quality (e.g., spec/XML written, switching features).
+5. **`/handoff`?** Switching harness, workspace, or teammate mid-phase -> write portable handoff.

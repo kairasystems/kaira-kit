@@ -1,9 +1,7 @@
 ---
 name: cross-family-review
-description: >-
-  Run read-only cross-family second-opinion reviews while coding in Antigravity (Gemini 4 primary),
-  routing to your OpenAI Codex CLI quota (gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra, gpt-6-luna)
-  or quota-capped Antigravity Claude models (claude-sonnet-5-5, claude-opus-5-5) with light reasoning tiers.
+description: "Read-only cross-family second-opinion reviews via OpenAI Codex CLI (gpt-6.2-sol/astra, gpt-6.1-terra, gpt-6-luna) or 16 KiB-capped Antigravity Claude."
+disable-model-invocation: true
 ---
 
 # Cross-Family Review (OpenAI Codex + Low-Quota Claude)

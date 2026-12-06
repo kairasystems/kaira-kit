@@ -1,6 +1,6 @@
 ---
 name: priima-standards-reviewer
-description: Fresh read-only reviewer auditing a diff against repo coding standards and the 12 Fowler code smells baseline with Frequency x Impact scores.
+description: "Read-only Axis 1 reviewer checking diff vs coding standards and 12 Fowler smells (Freq x Impact)."
 ---
 
 # Standards Reviewer (Axis 1)

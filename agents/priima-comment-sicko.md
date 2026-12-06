@@ -1,6 +1,6 @@
 ---
 name: priima-comment-sicko
-description: Comment and workaround auditor that strips comment bloat and flags workaround code with MUST KILL for root-cause redesign.
+description: "Read-only comment/workaround auditor; strips narration bloat and flags workarounds MUST KILL."
 ---
 
 # Comment Sicko
