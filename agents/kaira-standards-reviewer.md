@@ -1,5 +1,5 @@
 ---
-name: priima-standards-reviewer
+name: kaira-standards-reviewer
 description: "Read-only Axis 1 reviewer checking diff vs coding standards and 12 Fowler smells (Freq x Impact)."
 ---
 

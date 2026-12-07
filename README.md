@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="Priima Engineering Kit logo" width="84" height="84" />
+  <img src="assets/logo.svg" alt="Kaira Kit logo" width="84" height="84" />
 </p>
 
-<h1 align="center">Priima Engineering Kit (<code>priima-kit</code>)</h1>
+<h1 align="center">Kaira Kit (<code>kaira-kit</code>)</h1>
 
 <p align="center">
   <strong>Deterministic anti-cheating guards, cross-family second-opinion reviews, and high-rigor TDD workflows for Google Antigravity.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/kairasystems/priima-kit/actions/workflows/ci.yml"><img src="https://github.com/kairasystems/priima-kit/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/kairasystems/kaira-kit/actions/workflows/ci.yml"><img src="https://github.com/kairasystems/kaira-kit/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/dependencies-zero-informational.svg" alt="Zero Dependencies" />
@@ -17,9 +17,9 @@
 
 ---
 
-Prompt-only AI coding rules fail silently: agents add `@ts-ignore`, `.skip` failing tests, swallow errors in empty `catch {}` blocks, or tunnel-vision inside a single model family. `priima-kit` pairs lean, on-demand engineering skills with **executable zero-dependency Node.js guardrails**, **automated tests**, and **read-only cross-family verification** (OpenAI Codex CLI + quota-capped Claude).
+Prompt-only AI coding rules fail silently: agents add `@ts-ignore`, `.skip` failing tests, swallow errors in empty `catch {}` blocks, or tunnel-vision inside a single model family. `kaira-kit` pairs lean, on-demand engineering skills with **executable zero-dependency Node.js guardrails**, **automated tests**, and **read-only cross-family verification** (OpenAI Codex CLI + quota-capped Claude).
 
-## Why `priima-kit`?
+## Why `kaira-kit`?
 
 - **Mechanical checks beat prose:** Ships with [`command-guard.mjs`](scripts/command-guard.mjs) (quote-aware shell tokenizer, wrapper unwrapper, and `argv`-level `PreToolUse` hook), [`floor-guard.mjs`](scripts/floor-guard.mjs) (diff-scoped anti-cheating gate), and [`second-opinion.mjs`](scripts/second-opinion.mjs) (cross-family runner), verified by a `72`-assertion false-negative mutation corpus & false-positive allowlist in [`scripts/test-guards.mjs`](scripts/test-guards.mjs).
 - **Zero background bloat & cache-safe prefix:** 8/12 user-invoked slash skills load **0 tokens** until called; always-on [`rules/AGENTS.md`](rules/AGENTS.md) stays static (~2 KB) so KV-cache prefixes stay warm.
@@ -40,8 +40,8 @@ Prompt-only AI coding rules fail silently: agents add `@ts-ignore`, `.skip` fail
 
 ```bash
 # 1. Clone and run the self-test suite (zero dependencies)
-git clone https://github.com/kairasystems/priima-kit.git
-cd priima-kit
+git clone https://github.com/kairasystems/kaira-kit.git
+cd kaira-kit
 npm test
 
 # 2. Validate strict plugin manifest & install into Antigravity
@@ -91,11 +91,11 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
 ### 12 Skills (`skills/`)
 
 - **User-invoked (`disable-model-invocation: true`, 0 background token cost):**
-  - [`priima-router`](skills/priima-router/SKILL.md) — Task router, `/effort` thinking-budget guide, and KV-cache-aware Phase Boundary context-hygiene tree
+  - [`kaira-router`](skills/kaira-router/SKILL.md) — Task router, `/effort` thinking-budget guide, and KV-cache-aware Phase Boundary context-hygiene tree
   - [`before-building`](skills/before-building/SKILL.md) — Instant 1–3 consequential choices filter (0 tools) or `4x4` taste extraction
   - [`horizon-map`](skills/horizon-map/SKILL.md) — Multi-session foggy initiative planner: Reframe Gate -> decision frontier (GitHub Issues or local `docs/maps/`) -> dual-shape architecture check + optional cross-family stress-test -> vertical 1-session TDD slices
   - [`grill-domain`](skills/grill-domain/SKILL.md) — Click-first, priority-ranked frontier interview (`ask_question` cards with rationale) + `GLOSSARY.md` / `GLOSSARY-MAP.md` + scenario testing + verbatim ADRs + throwaway prototypes
-  - [`no-comments`](skills/no-comments/SKILL.md) — Comment bloat removal and `MUST KILL` workaround root-cause audit (`priima-comment-sicko`)
+  - [`no-comments`](skills/no-comments/SKILL.md) — Comment bloat removal and `MUST KILL` workaround root-cause audit (`kaira-comment-sicko`)
   - [`two-axis-review`](skills/two-axis-review/SKILL.md) — `floor-guard.mjs` + parallel Standards & Spec review (`Freq x Impact`, including untracked files) + optional Cross-Family axis
   - [`cross-family-review`](skills/cross-family-review/SKILL.md) — Read-only second opinions via OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna`) and `16 KiB`-capped Claude (`claude-sonnet-5-5`, `claude-opus-5-5`)
   - [`retro-evolve`](skills/retro-evolve/SKILL.md) — Level 2 post-session learning loop (machinery `INV` vs. domain/rules `DOM` audit, `no-prose` & prefix-cache audit, ratcheted checks, 6-month skill filter)
@@ -107,10 +107,10 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
 
 ### 4 Fresh-Context Subagents (`agents/`)
 
-- [`priima-comment-sicko`](agents/priima-comment-sicko.md) — Strips comment bloat and flags workarounds with `MUST KILL`
-- [`priima-standards-reviewer`](agents/priima-standards-reviewer.md) — Axis 1: `CODING_STANDARDS.md` + 12 Fowler code smells (`Freq x Impact`)
-- [`priima-spec-reviewer`](agents/priima-spec-reviewer.md) — Axis 2: Spec compliance, missing requirements, and scope creep
-- [`priima-inventive-catalyst`](agents/priima-inventive-catalyst.md) — TRIZ-based fresh-context (*Goldfish*) architecture critic for breaking false compromises
+- [`kaira-comment-sicko`](agents/kaira-comment-sicko.md) — Strips comment bloat and flags workarounds with `MUST KILL`
+- [`kaira-standards-reviewer`](agents/kaira-standards-reviewer.md) — Axis 1: `CODING_STANDARDS.md` + 12 Fowler code smells (`Freq x Impact`)
+- [`kaira-spec-reviewer`](agents/kaira-spec-reviewer.md) — Axis 2: Spec compliance, missing requirements, and scope creep
+- [`kaira-inventive-catalyst`](agents/kaira-inventive-catalyst.md) — TRIZ-based fresh-context (*Goldfish*) architecture critic for breaking false compromises
 
 ### Hook, Deterministic Scripts & Templates
 
@@ -147,7 +147,7 @@ node scripts/second-opinion.mjs --preset diff --base main --dry-run
 
 ## Acknowledgments
 
-`priima-kit` synthesizes and adapts engineering patterns from nine open-source agent skill and harness repositories:
+`kaira-kit` synthesizes and adapts engineering patterns from nine open-source agent skill and harness repositories:
 
 - [`mattpocock/skills`](https://github.com/mattpocock/skills) — Frontier grilling, domain modeling (`GLOSSARY.md` / ADRs), seam-based TDD, two-axis code review, and Level 2 retrospectives
 - [`cursor/plugins` (`pstack`)](https://github.com/cursor/plugins) — `no-prose` claim classification, `no-comments`, and structured debugging loops

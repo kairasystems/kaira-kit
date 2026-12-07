@@ -1,5 +1,5 @@
 ---
-name: priima-inventive-catalyst
+name: kaira-inventive-catalyst
 description: "Zero-context TRIZ Goldfish architect uncovering false compromises with 10 patterns and trade-offs."
 ---
 

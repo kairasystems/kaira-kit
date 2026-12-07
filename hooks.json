@@ -1,5 +1,5 @@
 {
-  "priima-command-guard": {
+  "kaira-command-guard": {
     "PreToolUse": [
       {
         "matcher": "run_command",

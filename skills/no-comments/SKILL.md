@@ -1,6 +1,6 @@
 ---
 name: no-comments
-description: "Strip comment bloat with priima-comment-sicko, eliminate the workarounds behind them at root cause, and encode real constraints in code."
+description: "Strip comment bloat with kaira-comment-sicko, eliminate the workarounds behind them at root cause, and encode real constraints in code."
 disable-model-invocation: true
 ---
 
@@ -11,7 +11,7 @@ Comments are often a fig leaf hiding a workaround. Delete the bloat and fix the 
 ## Steps
 
 1. **Determine scope:** Use the caller's files/diff, or `git diff main...HEAD` plus the working tree.
-2. **Spawn `priima-comment-sicko`** in a fresh context with the scope.
+2. **Spawn `kaira-comment-sicko`** in a fresh context with the scope.
 3. **Audit its report:**
    - Reject any application-code edits or scope escapes.
    - Verify any `IMPORTANT` / `do not remove` keep or kill by tracing the symbol or `git log -S`.

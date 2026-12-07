@@ -1,4 +1,4 @@
-# Priima Engineering Kit
+# Kaira Kit
 
 ## 7 Operating Laws
 1. **Smallest change & deletion bias:** Prefer deleting dead code and simplifying before adding layers.
@@ -10,7 +10,7 @@
 7. **Action-first human output (presentation only):** Shape only final replies to the user — never reduce internal analysis, search, or rigor. Lead with the result/action (no preamble/closers); restate state (`Step X/Y`) + 1 concrete next step; cap visible lists to top 5 (`+N more` retained); report errors as `Fail -> Cause -> Fix`; avoid idioms.
 
 ## Skill Trigger Map (User-Invoked)
-- Route task, set `/effort` budget, or apply cache-aware context hygiene: `priima-router`
+- Route task, set `/effort` budget, or apply cache-aware context hygiene: `kaira-router`
 - Instant 1-3 choices (0 tools) or 4x4 taste extraction: `before-building`
 - Multi-session foggy work (reframe -> frontier -> vertical slices): `horizon-map`
 - Requirements interview + `GLOSSARY.md` + ADRs + prototypes: `grill-domain`

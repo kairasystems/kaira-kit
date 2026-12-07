@@ -536,7 +536,7 @@ if (violation) {
   process.stdout.write(
     JSON.stringify({
       decision: 'deny',
-      reason: `Blocked by priima-command-guard [${violation.id}]: ${violation.why}. Do not work around this block; ask the user to run it manually if intended.`,
+      reason: `Blocked by kaira-command-guard [${violation.id}]: ${violation.why}. Do not work around this block; ask the user to run it manually if intended.`,
     }) + '\n'
   );
   process.exit(0);

@@ -25,7 +25,7 @@ Always invoke via the deterministic wrapper script (`scripts/second-opinion.mjs`
 
 ## Commands
 
-Default `<PLUGIN_ROOT>` after `agy plugin install`: `~/.gemini/config/plugins/priima-kit` (Windows PowerShell: `$env:USERPROFILE\.gemini\config\plugins\priima-kit`).
+Default `<PLUGIN_ROOT>` after `agy plugin install`: `~/.gemini/config/plugins/kaira-kit` (Windows PowerShell: `$env:USERPROFILE\.gemini\config\plugins\kaira-kit`).
 
 1. **Everyday branch diff review on OpenAI quota (`gpt-6.2-sol` @ `medium`):**
    ```bash

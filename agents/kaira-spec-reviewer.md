@@ -1,5 +1,5 @@
 ---
-name: priima-spec-reviewer
+name: kaira-spec-reviewer
 description: "Read-only Axis 2 reviewer checking diff vs spec/ticket for missing requirements, bugs, and scope creep."
 ---
 

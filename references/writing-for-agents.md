@@ -2,7 +2,7 @@
 
 ## 1. Three Budgets
 - **Context load:** Every word in always-on rules (`AGENTS.md`) and model-invoked skill `description`s sits in context on every turn. Keep always-on prose tiny; cut one line when adding one.
-- **Cognitive load:** `disable-model-invocation: true` skills cost 0 context tokens until invoked, but the human must remember them (use a router skill like `priima-router`).
+- **Cognitive load:** `disable-model-invocation: true` skills cost 0 context tokens until invoked, but the human must remember them (use a router skill like `kaira-router`).
 - **Prefix cache stability:** KV cache matches strictly from token 1. Never place volatile content (dates, turn counters, to-do lists, sprint status) in `AGENTS.md`, `GEMINI.md`, or always-on rules — put changing state in separate files, situational rules in `Model Decision` rule files, and toggle MCP servers only between chats. Keep total always-on rules well under the ~20k-token cap.
 
 ## 2. Component Hierarchy (Cheapest Effective Lever First)

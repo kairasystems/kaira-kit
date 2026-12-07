@@ -1,10 +1,10 @@
 ---
-name: priima-router
-description: "Route a coding task to the right priima-kit or installed workflow and apply the 5-option phase boundary context hygiene tree."
+name: kaira-router
+description: "Route a coding task to the right kaira-kit or installed workflow and apply the 5-option phase boundary context hygiene tree."
 disable-model-invocation: true
 ---
 
-# Priima Router
+# Kaira Router
 
 Pick the lightest workflow that protects quality. Never run two competing main routers at once.
 

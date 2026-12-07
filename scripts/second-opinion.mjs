@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * second-opinion.mjs — Deterministic read-only cross-family review runner for priima-kit.
+ * second-opinion.mjs — Deterministic read-only cross-family review runner for kaira-kit.
  *
  * Bridges Antigravity (Gemini 4 primary) to:
  *   1. OpenAI Codex CLI (separate ChatGPT/OpenAI quota; 0% Antigravity quota)
@@ -362,7 +362,7 @@ function main() {
 
   const tmpOutFile = path.join(
     os.tmpdir(),
-    `priima-second-opinion-${crypto.randomBytes(6).toString('hex')}.txt`
+    `kaira-second-opinion-${crypto.randomBytes(6).toString('hex')}.txt`
   );
 
   let command = '';

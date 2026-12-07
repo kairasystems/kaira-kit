@@ -74,7 +74,7 @@ Keep the map ultra-lean — an **index**, never a dump. Full reasoning lives onl
 Before locking any hard-to-reverse structural decision on the frontier:
 1. Sketch **2 genuinely contrasting shapes** (types, interfaces, module boundaries, state ownership).
 2. Pick the shape where **each piece of state has one clear owner**, **each task has one canonical path**, and **callers need to know the least**.
-3. For high-stakes or contested shapes, run an independent read-only check via `cross-family-review` (`second-opinion.mjs --preset deep --effort medium`) or `priima-inventive-catalyst` before committing the decision.
+3. For high-stakes or contested shapes, run an independent read-only check via `cross-family-review` (`second-opinion.mjs --preset deep --effort medium`) or `kaira-inventive-catalyst` before committing the decision.
 
 ---
 

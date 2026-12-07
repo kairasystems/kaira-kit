@@ -1,5 +1,5 @@
 ---
-name: priima-comment-sicko
+name: kaira-comment-sicko
 description: "Read-only comment/workaround auditor; strips narration bloat and flags workarounds MUST KILL."
 ---
 

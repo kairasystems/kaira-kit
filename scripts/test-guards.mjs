@@ -139,7 +139,7 @@ function runFloorGuard(cwd, base = 'main') {
   });
 }
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'priima-floor-test-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-floor-test-'));
 try {
   git(tmpDir, 'init', '-b', 'main');
   git(tmpDir, 'config', 'user.email', 'test@example.com');
@@ -266,7 +266,7 @@ for (const [preset, provider, model, effort, cmd] of presetExpectations) {
 }
 
 // Inline git diff extraction (committed + staged + unstaged + untracked)
-const tmpGitSO = fs.mkdtempSync(path.join(os.tmpdir(), 'priima-so-git-'));
+const tmpGitSO = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-so-git-'));
 try {
   git(tmpGitSO, 'init', '-b', 'main');
   git(tmpGitSO, 'config', 'user.email', 'test@example.com');
@@ -330,7 +330,7 @@ try {
 }
 
 // Claude 16 KiB payload quota cap & visual image attachment
-const tmpSO = fs.mkdtempSync(path.join(os.tmpdir(), 'priima-so-test-'));
+const tmpSO = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-so-test-'));
 try {
   const bigFile = path.join(tmpSO, 'big.txt');
   fs.writeFileSync(bigFile, 'A'.repeat(20000));
