@@ -84,10 +84,10 @@ if (!mergeBase && baseRef === 'HEAD~1') {
 }
 if (!mergeBase) bail(`no merge base against ${baseRef}`);
 
-const trackedDiff = git(['diff', '--unified=0', mergeBase, '--'], top);
+const trackedDiff = git(['-c', 'core.quotePath=false', 'diff', '--unified=0', mergeBase, '--'], top);
 if (trackedDiff === null) bail(`could not diff against ${mergeBase}`);
 
-const untrackedRaw = git(['ls-files', '--others', '--exclude-standard'], top);
+const untrackedRaw = git(['ls-files', '-z', '--others', '--exclude-standard'], top);
 if (untrackedRaw === null) bail('could not list untracked files');
 
 const ignoreMatchers = loadIgnoreMatchers(top);
@@ -97,7 +97,45 @@ const added = [];
 const removed = [];
 const deleted = [];
 
-const pathOf = (s) => s.replace(/^[ab]\//, '').replace(/\t$/, '');
+function unquoteGitHeaderPath(raw) {
+  let s = raw;
+  if (s.startsWith('"')) {
+    const bytes = [];
+    let i = 1;
+    while (i < s.length) {
+      const ch = s[i];
+      if (ch === '"') break;
+      if (ch === '\\' && i + 1 < s.length) {
+        const rest = s.slice(i + 1);
+        const oct = /^[0-7]{3}/.exec(rest);
+        if (oct) {
+          bytes.push(parseInt(oct[0], 8));
+          i += 4;
+          continue;
+        }
+        const escMap = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '\\': 92, '"': 34 };
+        if (s[i + 1] in escMap) {
+          bytes.push(escMap[s[i + 1]]);
+          i += 2;
+          continue;
+        }
+        bytes.push(...Buffer.from(s[i + 1], 'utf8'));
+        i += 2;
+        continue;
+      }
+      bytes.push(...Buffer.from(ch, 'utf8'));
+      i++;
+    }
+    s = Buffer.from(bytes).toString('utf8');
+  } else {
+    const tabIdx = s.indexOf('\t');
+    if (tabIdx !== -1) s = s.slice(0, tabIdx);
+  }
+  s = s.replace(/\\/g, '/');
+  if (s === '/dev/null') return '/dev/null';
+  return s.replace(/^[ab]\//, '');
+}
+
 let file = '';
 let oldFile = '';
 let inHeader = false;
@@ -116,9 +154,9 @@ for (const line of trackedDiff.split(/\r?\n/)) {
     }
   } else if (inHeader) {
     if (line.startsWith('--- ')) {
-      oldFile = pathOf(line.slice(4));
+      oldFile = unquoteGitHeaderPath(line.slice(4));
     } else if (line.startsWith('+++ ')) {
-      const newFile = pathOf(line.slice(4));
+      const newFile = unquoteGitHeaderPath(line.slice(4));
       file = newFile === '/dev/null' ? oldFile : newFile;
       if (newFile === '/dev/null' && !isIgnored(file)) {
         deleted.push(file);
@@ -133,7 +171,7 @@ for (const line of trackedDiff.split(/\r?\n/)) {
   }
 }
 
-for (const relRaw of untrackedRaw.split(/\r?\n/)) {
+for (const relRaw of untrackedRaw.split('\0')) {
   const rel = relRaw.trim().replace(/\\/g, '/');
   if (!rel || isIgnored(rel)) continue;
   const full = path.join(top, rel);
@@ -165,9 +203,56 @@ const SUPPRESSIONS = /@ts-ignore|@ts-nocheck|@ts-expect-error|eslint-disable|bio
 const STUBS = /throw new (?:Error|NotImplementedError?)\s*\([^)]*not implemented|raise NotImplementedError\b|catch\s*(?:\([^)]*\))?\s*\{\s*\}|\bpass\s*#\s*stub\b|\b(?:TODO|FIXME)\b/i;
 const SKIPS = /\.(?:skip|only|todo)\b|\bxit\(|\bxdescribe\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.Skip\(/;
 
+const PLACEHOLDER_USERS = new Set([
+  'user',
+  'username',
+  'your-user',
+  'your-username',
+  'yourname',
+  'your_name',
+  'name',
+  'you',
+  'alice',
+  'bob',
+  'example',
+  'runner',
+  'ubuntu',
+  'root',
+  'public',
+  'default',
+  'default user',
+  'all users',
+  'git',
+  'node',
+  'vscode',
+  'codespace',
+  'containeruser',
+  'administrator',
+  'admin',
+  'dev',
+  'developer',
+  'test',
+]);
+const WIN_USER_PATH_RX = /[A-Za-z]:(?:\\\\|\\|\/)[Uu]sers(?:\\\\|\\|\/)([A-Za-z0-9._-]+)(?:\\\\|\\|\/)/g;
+const POSIX_USER_PATH_RX = /(?:^|[\s"'`([=]|file:\/\/)\/(?:Users|home)\/([A-Za-z0-9._-]+)\//g;
+
+function hasHardcodedUserPath(text) {
+  for (const m of text.matchAll(WIN_USER_PATH_RX)) {
+    if (!PLACEHOLDER_USERS.has(m[1].toLowerCase())) return true;
+  }
+  for (const m of text.matchAll(POSIX_USER_PATH_RX)) {
+    if (!PLACEHOLDER_USERS.has(m[1].toLowerCase())) return true;
+  }
+  return false;
+}
+
 for (const l of added) {
-  if (isSelfGuard(l.file) || isConstraints(l.file)) {
-    if (isConstraints(l.file) && /^\|\s*(?:W|E)\d+\s*\|/.test(l.text)) {
+  if (isSelfGuard(l.file)) continue;
+  if (hasHardcodedUserPath(l.text)) {
+    flag('hardcoded-user-path', at(l));
+  }
+  if (isConstraints(l.file)) {
+    if (/^\|\s*(?:W|E)\d+\s*\|/.test(l.text)) {
       flag('new-exception', at(l));
     }
     continue;

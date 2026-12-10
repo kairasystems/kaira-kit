@@ -105,6 +105,12 @@ function splitStatements(cmd) {
         i++;
         continue;
       }
+      const prev = i > 0 ? cmd[i - 1] : '';
+      if (ch === '&' && next !== '&' && next !== '>' && prev !== '>' && cur.trim() !== '') {
+        statements.push(cur.trim());
+        cur = '';
+        continue;
+      }
     }
     cur += ch;
   }
@@ -252,21 +258,69 @@ function extractNestedCommands(raw, argv) {
         }
       }
     } else if (exe === 'powershell' || exe === 'pwsh') {
+      let matchedExplicit = false;
       for (let i = 1; i < argv.length - 1; i++) {
-        if (/^-(?:c|command)$/i.test(argv[i])) {
+        if (/^-(?:c|co|com|comm|comma|comman|command)$/i.test(argv[i])) {
           nested.push(argv.slice(i + 1).join(' '));
+          matchedExplicit = true;
           break;
         }
+        if (/^-e(?:c|nc(?:odedcommand|oded|ode|od|o)?)?$/i.test(argv[i])) {
+          try {
+            const decoded = Buffer.from(argv[i + 1], 'base64')
+              .toString('utf16le')
+              .replace(/\0/g, '')
+              .trim();
+            if (decoded) nested.push(decoded);
+          } catch {
+            // Ignore malformed base64
+          }
+          matchedExplicit = true;
+          break;
+        }
+      }
+      if (!matchedExplicit) {
+        const positional = [];
+        let isFileMode = false;
+        for (let i = 1; i < argv.length; i++) {
+          const tok = argv[i];
+          if (/^-(?:f|fi|fil|file)$/i.test(tok)) {
+            isFileMode = true;
+            break;
+          }
+          if (/^-(?:ep|executionpolicy|w|windowstyle|of|outputformat|if|inputformat|configurationname)$/i.test(tok)) {
+            i++;
+            continue;
+          }
+          if (/^-(?:nop|noprofile|noni|noninteractive|nol|nologo|noe|noexit|sta|mta|login)$/i.test(tok)) {
+            continue;
+          }
+          if (tok.startsWith('-')) continue;
+          positional.push(tok);
+        }
+        if (!isFileMode && positional.length > 0) {
+          nested.push(positional.join(' '));
+        }
+      }
+    } else if (exe === 'iex' || exe === 'invoke-expression') {
+      const iexArgs = argv.slice(1).filter((a) => !/^-(?:c|command)$/i.test(a));
+      if (iexArgs.length > 0) {
+        nested.push(iexArgs.join(' '));
       }
     }
   }
 
-  // 2. Command substitutions $(...) outside single quotes
+  // 2. Command substitutions $(...), unquoted subshells (...), and script blocks {...}
   let inSingle = false;
+  let inDouble = false;
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
-    if (ch === "'" && (i === 0 || raw[i - 1] !== '\\')) {
+    if (ch === "'" && !inDouble && (i === 0 || raw[i - 1] !== '\\')) {
       inSingle = !inSingle;
+      continue;
+    }
+    if (ch === '"' && !inSingle && (i === 0 || raw[i - 1] !== '\\')) {
+      inDouble = !inDouble;
       continue;
     }
     if (!inSingle && ch === '$' && raw[i + 1] === '(') {
@@ -280,6 +334,30 @@ function extractNestedCommands(raw, argv) {
       if (depth === 0) {
         const inner = raw.slice(i + 2, j - 1).trim();
         if (inner) nested.push(inner);
+        i = j - 1;
+      }
+      continue;
+    }
+    if (!inSingle && !inDouble && (ch === '(' || ch === '{')) {
+      const closeCh = ch === '(' ? ')' : '}';
+      let depth = 1;
+      let j = i + 1;
+      let subSingle = false;
+      let subDouble = false;
+      while (j < raw.length && depth > 0) {
+        const c = raw[j];
+        if (c === "'" && !subDouble && raw[j - 1] !== '\\') subSingle = !subSingle;
+        else if (c === '"' && !subSingle && raw[j - 1] !== '\\') subDouble = !subDouble;
+        else if (!subSingle && !subDouble) {
+          if (c === ch) depth++;
+          else if (c === closeCh) depth--;
+        }
+        j++;
+      }
+      if (depth === 0) {
+        const inner = raw.slice(i + 1, j - 1).trim();
+        if (inner) nested.push(inner);
+        i = j - 1;
       }
     }
   }
@@ -311,7 +389,9 @@ function isDestructiveWindowsTarget(arg) {
   if (/^[A-Za-z]:\\?$/.test(norm)) return true;
   if (/^[A-Za-z]:\\windows(?:\\.*)?$/i.test(norm)) return true;
   if (/^[A-Za-z]:\\users\\?$/i.test(norm)) return true;
-  if (/^(?:\$env:USERPROFILE|%USERPROFILE%)\\?$/i.test(norm)) return true;
+  if (/^[A-Za-z]:\\users\\[^\\]+(?:\\|\*)?$/i.test(norm)) return true;
+  if (/^(?:\$env:USERPROFILE|%USERPROFILE%)(?:\\|\*)?$/i.test(norm)) return true;
+  if (/^(?:\$HOME|~)(?:\\|\*)?$/i.test(norm)) return true;
   return false;
 }
 
@@ -328,7 +408,7 @@ function evaluateStage(stageRaw, argv) {
   const exe = baseExe(argv[0]);
   const args = argv.slice(1);
 
-  // Rule 1: root-rm (POSIX destructive recursive/forced rm)
+  // Rule 1: root-rm (POSIX destructive recursive/forced rm & PowerShell rm alias)
   if (exe === 'rm') {
     let hasRF = false;
     const targets = [];
@@ -336,6 +416,10 @@ function evaluateStage(stageRaw, argv) {
     for (const a of args) {
       if (!endOfFlags && a === '--') {
         endOfFlags = true;
+        continue;
+      }
+      if (!endOfFlags && /^-(?:r(?:ec(?:urse)?)?|fo(?:rce)?)$/i.test(a)) {
+        hasRF = true;
         continue;
       }
       if (!endOfFlags && a.startsWith('--')) {
@@ -354,6 +438,12 @@ function evaluateStage(stageRaw, argv) {
         why: 'destructive recursive/forced deletion of root, home, or parent directory',
       };
     }
+    if (hasRF && targets.some(isDestructiveWindowsTarget)) {
+      return {
+        id: 'win-root-delete',
+        why: 'destructive Windows deletion targeting drive root, Windows, or Users profile',
+      };
+    }
   }
 
   // Rule 2: win-root-delete (Windows destructive drive-root / Windows / Users deletion)
@@ -362,7 +452,7 @@ function evaluateStage(stageRaw, argv) {
     const targets = [];
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      if (/^(?:-recurse|-r|-force|\/s|\/q)$/i.test(a)) {
+      if (/^(?:-r(?:ec(?:urse)?)?|-fo(?:rce)?|\/s|\/q)$/i.test(a)) {
         hasRF = true;
         continue;
       }
@@ -519,9 +609,19 @@ try {
   allow();
 }
 
+let toolArgs = payload?.toolCall?.args;
+if (typeof toolArgs === 'string') {
+  try {
+    toolArgs = JSON.parse(toolArgs);
+  } catch {
+    toolArgs = null;
+  }
+}
+
 const cmd = String(
-  payload?.toolCall?.args?.CommandLine ??
-    payload?.toolCall?.args?.command ??
+  toolArgs?.CommandLine ??
+    toolArgs?.command ??
+    payload?.preToolHookArgs?.toolArgs?.CommandLine ??
     payload?.tool_input?.command ??
     payload?.command ??
     ''

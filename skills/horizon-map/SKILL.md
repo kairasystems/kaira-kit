@@ -1,10 +1,6 @@
 ---
 name: horizon-map
-description: >-
-  Navigate a large, foggy multi-session initiative from raw concept to executable vertical TDD slices:
-  reframe ambiguous problem shapes with verified domain terms, chart a living decision frontier
-  (GitHub Issues or local docs/maps/), stress-test dual structural shapes, and hand off clean
-  vertical slices to tdd-seams.
+description: "Navigate a large, foggy multi-session initiative from raw concept to vertical TDD slices via domain reframing, a living decision frontier (GitHub Issues or docs/maps/), and dual-shape checks."
 disable-model-invocation: true
 ---
 

@@ -223,8 +223,8 @@ function extractGitDiff(opts) {
   };
 
   const collectUntracked = () => {
-    const raw = runGit(['ls-files', '--others', '--exclude-standard']);
-    const files = raw.split(/\r?\n/).filter(Boolean);
+    const raw = runGit(['ls-files', '-z', '--others', '--exclude-standard']);
+    const files = raw.split('\0').filter(Boolean);
     const sections = [];
     for (const rel of files) {
       const full = path.resolve(opts.cwd, rel);
@@ -241,17 +241,17 @@ function extractGitDiff(opts) {
   };
 
   if (opts.commit) {
-    return runGit(['show', '--patch', '--stat', opts.commit]);
+    return runGit(['-c', 'core.quotePath=false', 'show', '--patch', '--stat', opts.commit]);
   }
   if (opts.base) {
     const mergeBase = runGit(['merge-base', opts.base, 'HEAD']).trim();
-    const trackedDiff = runGit(['diff', mergeBase, '--']);
+    const trackedDiff = runGit(['-c', 'core.quotePath=false', 'diff', mergeBase, '--']);
     const untracked = collectUntracked();
     return [trackedDiff, untracked].filter(Boolean).join('\n');
   }
   if (opts.uncommitted) {
-    const staged = runGit(['diff', '--cached']);
-    const unstaged = runGit(['diff']);
+    const staged = runGit(['-c', 'core.quotePath=false', 'diff', '--cached']);
+    const unstaged = runGit(['-c', 'core.quotePath=false', 'diff']);
     const untracked = collectUntracked();
     return [staged, unstaged, untracked].filter(Boolean).join('\n');
   }
