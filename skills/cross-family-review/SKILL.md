@@ -41,7 +41,7 @@ Default `<PLUGIN_ROOT>` after `agy plugin install`: `~/.gemini/config/plugins/ka
    ```
 4. **Visual / UI screenshot QA (`gpt-6.1-terra` @ `medium`):**
    ```bash
-   node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset visual --image path/to/screenshot.png --prompt "Audit visual hierarchy, clipping, alignment, contrast, and broken UI states."
+   node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset visual --image path/to/screenshot.png --prompt "Audit visual hierarchy, clipping, alignment, contrast, broken UI states, legibility at target feed/viewport display scale, and claim-vs-evidence copy accuracy (flag any wording stronger than what the product/tool proves)."
    ```
 5. **Surgical low-quota Claude second opinion (`claude-sonnet-5-5-medium`, max 16 KiB):**
    ```bash

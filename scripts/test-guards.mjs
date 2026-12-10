@@ -21,6 +21,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const COMMAND_GUARD = path.join(__dirname, 'command-guard.mjs');
 const FLOOR_GUARD = path.join(__dirname, 'floor-guard.mjs');
 const SECOND_OPINION = path.join(__dirname, 'second-opinion.mjs');
+const MEMORY_AUDIT = path.join(__dirname, 'memory-audit.mjs');
 
 function runCommandGuard(cmdOrRaw, rawMode = false) {
   const input = rawMode
@@ -426,6 +427,92 @@ try {
   passed++;
 } finally {
   fs.rmSync(tmpSO, { recursive: true, force: true });
+}
+
+// --- Suite D: memory-audit.mjs ---
+function runMemoryAudit(...args) {
+  return spawnSync(process.execPath, [MEMORY_AUDIT, ...args], {
+    encoding: 'utf8',
+  });
+}
+
+const tmpMem = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-mem-test-'));
+try {
+  const projA = path.join(tmpMem, 'proj-a', '.agent-memory');
+  const projB = path.join(tmpMem, 'proj-b', '.agent-memory');
+  fs.mkdirSync(projA, { recursive: true });
+  fs.mkdirSync(projB, { recursive: true });
+
+  fs.writeFileSync(
+    path.join(projA, 'failures.jsonl'),
+    [
+      JSON.stringify({
+        id: 'F-001',
+        date: '2026-12-09',
+        area: 'guards',
+        severity: 'high',
+        symptom: 'Bypass missed',
+        root_cause: 'Missing check',
+        never_do: 'Never skip check',
+        kit_target: 'shared-kit',
+        skill_or_check: 'floor-guard',
+        improvement_idea: 'Add test',
+        source: 'git:abc',
+        status: 'open',
+        promoted: false,
+      }),
+      JSON.stringify({
+        id: 'F-002',
+        date: '2026-12-09',
+        area: 'docs',
+        severity: 'low',
+        symptom: 'Stale readme',
+        root_cause: 'Forgot sync',
+        never_do: 'Never drift',
+        kit_target: 'doc-linter',
+        skill_or_check: 'doc-guard',
+        improvement_idea: 'Keep sync',
+        source: 'git:def',
+        status: 'resolved',
+        promoted: true,
+      }),
+    ].join('\n') + '\n'
+  );
+
+  const okRes = runMemoryAudit('--roots', tmpMem, '--target', 'shared-kit', '--json');
+  assert.equal(okRes.status, 0, `Expected valid memory-audit to exit 0, got: ${okRes.stderr}`);
+  const report = JSON.parse(okRes.stdout);
+  assert.equal(report.filesScanned, 1);
+  assert.equal(report.totalRows, 2);
+  assert.equal(report.unpromotedCount, 1);
+  assert.equal(report.items.length, 1);
+  assert.equal(report.items[0].id, 'F-001');
+  passed++;
+
+  fs.writeFileSync(
+    path.join(projB, 'failures.jsonl'),
+    JSON.stringify({
+      id: 'F-001',
+      date: '2026-12-09',
+      area: 'bad',
+      severity: 'high',
+      symptom: 'Missing fields',
+      root_cause: 'Bad row',
+      never_do: 'Never emit bad row',
+      kit_target: 'INVALID TARGET!',
+      skill_or_check: 'x',
+      improvement_idea: 'y',
+      source: 'z',
+      status: 'open',
+      promoted: 'false',
+    }) + '\n'
+  );
+  const badRes = runMemoryAudit('--roots', tmpMem);
+  assert.equal(badRes.status, 1, 'Invalid kit_target and non-boolean promoted must fail with exit 1');
+  assert.match(badRes.stderr, /\[schema-error\]/);
+  passed++;
+} finally {
+  fs.rmSync(tmpMem, { recursive: true, force: true });
 }
 
 console.log(`test-guards: ${passed}/${passed} assertions passed`);

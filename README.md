@@ -21,7 +21,7 @@ Prompt-only AI coding rules fail silently: agents add `@ts-ignore`, `.skip` fail
 
 ## Why `kaira-kit`?
 
-- **Mechanical checks beat prose:** Ships with [`command-guard.mjs`](scripts/command-guard.mjs) (quote-aware shell tokenizer, wrapper unwrapper, and `argv`-level `PreToolUse` hook), [`floor-guard.mjs`](scripts/floor-guard.mjs) (diff-scoped anti-cheating gate), and [`second-opinion.mjs`](scripts/second-opinion.mjs) (cross-family runner), verified by a `72`-assertion false-negative mutation corpus & false-positive allowlist in [`scripts/test-guards.mjs`](scripts/test-guards.mjs).
+- **Mechanical checks beat prose:** Ships with [`command-guard.mjs`](scripts/command-guard.mjs) (quote-aware shell tokenizer, wrapper unwrapper, and `argv`-level `PreToolUse` hook), [`floor-guard.mjs`](scripts/floor-guard.mjs) (diff-scoped anti-cheating & path-leak gate), [`second-opinion.mjs`](scripts/second-opinion.mjs) (cross-family runner), and [`memory-audit.mjs`](scripts/memory-audit.mjs) (JSONL failure-log validator), verified by an `89`-assertion false-negative mutation corpus & allowlist in [`scripts/test-guards.mjs`](scripts/test-guards.mjs).
 - **Zero background bloat & cache-safe prefix:** 8/12 user-invoked slash skills load **0 tokens** until called; always-on [`rules/AGENTS.md`](rules/AGENTS.md) stays static (~2 KB) so KV-cache prefixes stay warm.
 - **Cross-family blind-spot detection without quota burn:** Runs primary work on Gemini 4, then pulls read-only second opinions from OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`) or quota-capped Claude (`claude-sonnet-5-5`, `16 KiB` cap) while blocking `ultra` task delegation by default.
 - **Composable by design:** Never competes with dedicated multi-phase spec pipelines, UI craft skills, or security-audit plugins already installed in your workspace.
@@ -84,6 +84,8 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
                     Standards || Spec)      read-only 2nd opinion)    checks + 1-change skills)
 ```
 
+> **Full playbook & chaining recipes:** See [docs/SKILL_CATALOG.md](docs/SKILL_CATALOG.md) for situation-based skill chains, artifact handoffs, and copy-paste prompts for all 12 skills.
+
 ---
 
 ## What's Inside
@@ -91,7 +93,7 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
 ### 12 Skills (`skills/`)
 
 - **User-invoked (`disable-model-invocation: true`, 0 background token cost):**
-  - [`kaira-router`](skills/kaira-router/SKILL.md) — Task router, `/effort` thinking-budget guide, and KV-cache-aware Phase Boundary context-hygiene tree
+  - [`kaira-router`](skills/kaira-router/SKILL.md) — Task router, reasoning-effort guide, and KV-cache-aware Phase Boundary context-hygiene tree
   - [`before-building`](skills/before-building/SKILL.md) — Instant 1–3 consequential choices filter (0 tools) or `4x4` taste extraction
   - [`horizon-map`](skills/horizon-map/SKILL.md) — Multi-session foggy initiative planner: Reframe Gate -> decision frontier (GitHub Issues or local `docs/maps/`) -> dual-shape architecture check + optional cross-family stress-test -> vertical 1-session TDD slices
   - [`grill-domain`](skills/grill-domain/SKILL.md) — Click-first, priority-ranked frontier interview (`ask_question` cards with rationale) + `GLOSSARY.md` / `GLOSSARY-MAP.md` + scenario testing + verbatim ADRs + throwaway prototypes
@@ -115,9 +117,10 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
 ### Hook, Deterministic Scripts & Templates
 
 - [`hooks.json`](hooks.json) + [`scripts/command-guard.mjs`](scripts/command-guard.mjs) — `PreToolUse` safety hook using quote-aware shell tokenization, recursive wrapper unwrapping (`sh -c`, `cmd /c`, `powershell -Command`, subshells), and structured `argv` rules (`rm -rf /`, `Remove-Item C:\ -Recurse -Force`, `git push --force origin main`, `+HEAD:main`, `DROP DATABASE`, `curl | sudo bash`) without false-blocking quoted commit messages
-- [`scripts/floor-guard.mjs`](scripts/floor-guard.mjs) — Diff-scoped anti-cheating gate catching `@ts-ignore`, `eslint-disable`, `# noqa`, `.skip`, empty `catch {}`, deleted tests/assertions, and loosened `CONSTRAINTS.md` thresholds
+- [`scripts/floor-guard.mjs`](scripts/floor-guard.mjs) — Diff-scoped anti-cheating gate catching `@ts-ignore`, `eslint-disable`, `# noqa`, `.skip`, empty `catch {}`, deleted tests/assertions, loosened `CONSTRAINTS.md` thresholds, and hardcoded user home paths
 - [`scripts/second-opinion.mjs`](scripts/second-opinion.mjs) — Read-only cross-family runner with `--dry-run`, `ultra` guard, single net diff extraction (committed + staged + unstaged + untracked), and `16 KiB` Claude quota cap
-- [`scripts/test-guards.mjs`](scripts/test-guards.mjs) — Automated test suite (`72` assertions) with an explicit false-negative bypass mutation corpus and false-positive allowlist covering all three scripts
+- [`scripts/memory-audit.mjs`](scripts/memory-audit.mjs) — Schema validator and cross-project aggregator for optional git-ignored `.agent-memory/failures.jsonl` logs
+- [`scripts/test-guards.mjs`](scripts/test-guards.mjs) — Automated test suite (`89` assertions) with an explicit false-negative bypass mutation corpus and false-positive allowlist covering all four scripts
 - `references/` — [`coding-standards-template.md`](references/coding-standards-template.md), [`constraints-template.md`](references/constraints-template.md), [`writing-for-agents.md`](references/writing-for-agents.md)
 
 ---
@@ -134,7 +137,7 @@ node scripts/second-opinion.mjs --preset diff --base main
 node scripts/second-opinion.mjs --preset deep --effort medium --file docs/design.md --prompt "Find unstated assumptions and simpler designs."
 
 # Visual / UI screenshot QA (gpt-6.1-terra @ medium)
-node scripts/second-opinion.mjs --preset visual --image screenshot.png --prompt "Audit layout, clipping, contrast, and broken UI states."
+node scripts/second-opinion.mjs --preset visual --image screenshot.png --prompt "Audit visual hierarchy, clipping, alignment, contrast, broken UI states, legibility at target feed/viewport display scale, and claim-vs-evidence copy accuracy."
 
 # Surgical low-quota Claude check (claude-sonnet-5-5-medium, strict 16 KiB cap)
 node scripts/second-opinion.mjs --preset claude-fast --file src/core/billing.ts --prompt "Check invariant violations."

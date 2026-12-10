@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Kaira Router
 
-Pick the lightest workflow that protects quality. Never run two competing main routers at once.
+Pick the lightest workflow that protects quality. Never run two competing main routers at once. If local `.agent-memory/handoff.md` exists, read it and open `.agent-memory/failures.jsonl` rows before routing; never commit `.agent-memory/`.
 
 ## Task Routing
 
@@ -27,9 +27,9 @@ Pick the lightest workflow that protects quality. Never run two competing main r
 
 ## Effort & Cache Discipline
 
-- **Thinking tokens are never cached:** Use `/effort low` for mechanical/1-file edits, `medium` *(default)* for normal `tdd-seams` work, and `high` only for hard `diagnose-loop`, `horizon-map`, or subtle architecture/concurrency.
-- **Protect the prefix cache:** Never toggle MCP servers or manually hop models mid-chat (use Orchestrator for plan/execute phases; change MCP/plugins only between chats).
-- **Keep history lean:** Reference files with `@file` or `Ctrl+L` instead of pasting big logs; use `/btw` for side questions and **Undo to this point** instead of arguing with a bad turn.
+- **Thinking tokens are never cached:** Use `low` reasoning effort for mechanical/1-file edits, `medium` *(default)* for normal `tdd-seams` work, and `high` (or `/boost`) only for hard `diagnose-loop`, `horizon-map`, or subtle architecture/concurrency.
+- **Protect the prefix cache:** Never toggle MCP servers or manually hop models mid-chat (use `/plan` or Orchestrator for plan/execute phases; change MCP/plugins only between chats).
+- **Keep history lean:** Reference files with `@file` instead of pasting big logs; use `/grill-me` when requirements need alignment before coding, and **Undo to this point** instead of arguing with a bad turn.
 
 ## Phase Boundary Context Hygiene Tree
 
@@ -38,5 +38,5 @@ At the end of a phase (grilling, planning, build, QA), check top-to-bottom; firs
 1. **Continue (warm ~95% cache)?** Same task/feature continues and context is clean -> stay put.
 2. **`/compact <focus>`?** Same task, chat getting heavy -> compact proactively before auto-compact with explicit retention criteria (decisions, file paths, failing tests).
 3. **Subagent?** Bounded read-heavy task with large input and small output (review, audit, lookup) -> fresh subagent.
-4. **`/clear` / new chat (cold start, NOT free)?** Only at a true topic/phase boundary where stale context degrades quality (e.g., spec/XML written, switching features).
-5. **`/handoff`?** Switching harness, workspace, or teammate mid-phase -> write portable handoff.
+4. **New chat (cold start, NOT free)?** Only at a true topic/phase boundary where stale context degrades quality (e.g., spec/XML written, switching features).
+5. **Update `.agent-memory/handoff.md`?** Switching harness, workspace, or teammate mid-phase -> update `.agent-memory/handoff.md` (when present) before switching sessions.

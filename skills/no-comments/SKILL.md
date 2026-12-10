@@ -10,12 +10,12 @@ Comments are often a fig leaf hiding a workaround. Delete the bloat and fix the 
 
 ## Steps
 
-1. **Determine scope:** Use the caller's files/diff, or `git diff main...HEAD` plus the working tree.
+1. **Determine scope:** Use the caller's files/diff, or `git diff --merge-base main` plus `git ls-files --others --exclude-standard`.
 2. **Spawn `kaira-comment-sicko`** in a fresh context with the scope.
 3. **Audit its report:**
    - Reject any application-code edits or scope escapes.
    - Verify any `IMPORTANT` / `do not remove` keep or kill by tracing the symbol or `git log -S`.
-   - Keep only the 5 valid exceptions (legal headers, proven external gotchas, style-only lint/`prettier-ignore`, public API doc contracts, issue/RFC links).
+   - Keep only the 5 valid exceptions (legal headers, proven external gotchas, `prettier-ignore` formatting comments, public API doc contracts, issue/RFC links). Any checker/linter suppression (`@ts-ignore`, `@ts-nocheck`, `@ts-expect-error`, `eslint-disable`, `biome-ignore`, `oxlint-disable`, `# type: ignore`, `# noqa`) is `MUST KILL` unless backed by an active `CONSTRAINTS.md` exception with owner + expiry.
 4. **Eliminate `MUST KILL` workarounds at root cause:**
    - Trivial fixes directly (delete dead paths, rename symbols, drop unused params, call real API).
    - Structural fixes cleanly (type narrowing, adapter wrapper, test name, or concise ADR for genuine persistence/platform contracts).
