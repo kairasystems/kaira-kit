@@ -33,3 +33,4 @@ Use these terms precisely: **module**, **interface**, **depth**, **seam**, **ada
 | "I'll write all tests first, then implement" | Horizontal slicing tests imagined shapes; work one vertical slice at a time. |
 | "I'll mock internal helpers to unit test" | Implementation-coupled tests break on refactors; test at the public seam. |
 | "I'll add tests after it works" | Post-hoc tests rationalize the implementation instead of specifying behavior. |
+| "I'll stub the boundary response from memory" | **Mock drift:** mocks returning or throwing shapes the real dependency never would create false greens; derive boundary mocks from recorded responses, official types/docs, or contract tests. |

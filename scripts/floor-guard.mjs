@@ -84,7 +84,7 @@ if (!mergeBase && baseRef === 'HEAD~1') {
 }
 if (!mergeBase) bail(`no merge base against ${baseRef}`);
 
-const trackedDiff = git(['-c', 'core.quotePath=false', 'diff', '--unified=0', mergeBase, '--'], top);
+const trackedDiff = git(['-c', 'core.quotePath=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.noprefix=false', 'diff', '--no-ext-diff', '--unified=0', mergeBase, '--'], top);
 if (trackedDiff === null) bail(`could not diff against ${mergeBase}`);
 
 const untrackedRaw = git(['ls-files', '-z', '--others', '--exclude-standard'], top);

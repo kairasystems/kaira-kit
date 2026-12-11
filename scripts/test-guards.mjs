@@ -294,6 +294,30 @@ try {
   assert.match(res.stderr, /\[hardcoded-user-path\]/);
   assert.ok(!res.stderr.includes('realperson'), 'Username must NEVER appear in floor-guard output');
   passed++;
+
+  // 7. diff.mnemonicPrefix=true and diff.noprefix=true must not break .constraintsignore or path reporting
+  git(tmpDir, 'checkout', '--', 'docs/käyttö.md', 'pkgä/CONSTRAINTS.md');
+  fs.unlinkSync(path.join(tmpDir, 'src', 'sääntö.ts'));
+  git(tmpDir, 'add', 'fixtures/vendor.ts', '.constraintsignore');
+  git(tmpDir, 'commit', '-m', 'track ignored fixture');
+  fs.writeFileSync(path.join(tmpDir, 'fixtures/vendor.ts'), '// @ts-ignore generated\n// @ts-ignore second\n');
+  fs.writeFileSync(path.join(tmpDir, 'src/app.ts'), '// @ts-ignore drift\nexport const add = (a: number, b: number) => a + b;\n');
+
+  git(tmpDir, 'config', 'diff.mnemonicPrefix', 'true');
+  res = runFloorGuard(tmpDir, 'HEAD');
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /src\/app\.ts:/);
+  assert.doesNotMatch(res.stderr, /[wi]\/src\/app\.ts/);
+  assert.doesNotMatch(res.stderr, /fixtures\/vendor\.ts/);
+  passed++;
+
+  git(tmpDir, 'config', 'diff.mnemonicPrefix', 'false');
+  git(tmpDir, 'config', 'diff.noprefix', 'true');
+  res = runFloorGuard(tmpDir, 'HEAD');
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /src\/app\.ts:/);
+  assert.doesNotMatch(res.stderr, /fixtures\/vendor\.ts/);
+  passed++;
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

@@ -240,18 +240,20 @@ function extractGitDiff(opts) {
     return sections.join('\n');
   };
 
+  const GIT_DIFF_SAFE = ['-c', 'core.quotePath=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.noprefix=false'];
+
   if (opts.commit) {
-    return runGit(['-c', 'core.quotePath=false', 'show', '--patch', '--stat', opts.commit]);
+    return runGit([...GIT_DIFF_SAFE, 'show', '--no-ext-diff', '--patch', '--stat', opts.commit]);
   }
   if (opts.base) {
     const mergeBase = runGit(['merge-base', opts.base, 'HEAD']).trim();
-    const trackedDiff = runGit(['-c', 'core.quotePath=false', 'diff', mergeBase, '--']);
+    const trackedDiff = runGit([...GIT_DIFF_SAFE, 'diff', '--no-ext-diff', mergeBase, '--']);
     const untracked = collectUntracked();
     return [trackedDiff, untracked].filter(Boolean).join('\n');
   }
   if (opts.uncommitted) {
-    const staged = runGit(['-c', 'core.quotePath=false', 'diff', '--cached']);
-    const unstaged = runGit(['-c', 'core.quotePath=false', 'diff']);
+    const staged = runGit([...GIT_DIFF_SAFE, 'diff', '--no-ext-diff', '--cached']);
+    const unstaged = runGit([...GIT_DIFF_SAFE, 'diff', '--no-ext-diff']);
     const untracked = collectUntracked();
     return [staged, unstaged, untracked].filter(Boolean).join('\n');
   }

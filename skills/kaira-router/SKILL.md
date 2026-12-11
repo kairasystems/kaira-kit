@@ -39,4 +39,4 @@ At the end of a phase (grilling, planning, build, QA), check top-to-bottom; firs
 2. **`/compact <focus>`?** Same task, chat getting heavy -> compact proactively before auto-compact with explicit retention criteria (decisions, file paths, failing tests).
 3. **Subagent?** Bounded read-heavy task with large input and small output (review, audit, lookup) -> fresh subagent.
 4. **New chat (cold start, NOT free)?** Only at a true topic/phase boundary where stale context degrades quality (e.g., spec/XML written, switching features).
-5. **Update `.agent-memory/handoff.md`?** Switching harness, workspace, or teammate mid-phase -> update `.agent-memory/handoff.md` (when present) before switching sessions.
+5. **Update `.agent-memory/handoff.md`?** Switching harness, workspace, or teammate mid-phase -> update `.agent-memory/handoff.md` (when present) with a UTC timestamp (`YYYY-MM-DDTHH:MMZ`) and a stale-claim warning ("Verify branch, PR, issue, and test state before acting") before switching sessions.
