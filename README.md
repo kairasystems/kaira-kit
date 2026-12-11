@@ -150,7 +150,7 @@ node scripts/second-opinion.mjs --preset diff --base main --dry-run
 
 ## Acknowledgments
 
-`kaira-kit` synthesizes and adapts engineering patterns from nine open-source agent skill and harness repositories:
+All skills, subagents, and zero-dependency guard scripts in `kaira-kit` are authored, rewritten, and maintained by Mika Odell / Kaira Systems for Google Antigravity and deterministic CI workflows. The architectural patterns and workflow ideas were inspired by and adapted from nine open-source repositories:
 
 - [`mattpocock/skills`](https://github.com/mattpocock/skills) — Frontier grilling, domain modeling (`GLOSSARY.md` / ADRs), seam-based TDD, two-axis code review, and Level 2 retrospectives
 - [`cursor/plugins` (`pstack`)](https://github.com/cursor/plugins) — `no-prose` claim classification, `no-comments`, and structured debugging loops
