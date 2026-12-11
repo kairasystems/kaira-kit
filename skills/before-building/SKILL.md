@@ -12,7 +12,7 @@ Surface high-leverage choices *before* reading files or writing code.
 
 - **Hard constraint:** Respond IMMEDIATELY with **ZERO tool calls and ZERO file reads**. Base your answer solely on what the user just said.
 - List the **1-3 truly consequential choices** hidden in their idea (fewer is better):
-  - Classics: one-off vs. reusable module, inline vs. new abstraction, data/migration contract, biggest thing it could break.
+  - Classics: one-off vs. reusable module, inline vs. new abstraction, data/migration contract, surface polarity/design tokens (lock `DESIGN.md`/ADR before multi-page UI builds), biggest thing it could break.
 - For each: state the options in a few words + your gut recommendation.
 - Skip anything minor, then stop and wait for the user's answers.
 

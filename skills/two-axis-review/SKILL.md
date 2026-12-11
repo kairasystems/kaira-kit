@@ -22,6 +22,7 @@ A diff can pass Standards and fail Spec (or vice versa). Never merge or rerank f
 4. **Spawn both reviewers in parallel (fresh contexts):**
    - `kaira-standards-reviewer`: pass both diff/untracked commands (`git diff --merge-base <fixed-point>` and `git ls-files --others --exclude-standard`), commit list, and standards file paths.
    - `kaira-spec-reviewer`: pass both diff/untracked commands, commit list, and spec path/contents.
+   - **FFI / native bridge boundaries:** When the diff modifies FFI, `cdylib`, or host-engine bindings, require an end-to-end host-engine smoke verification result before passing Spec.
    - *(Optional Axis 3 — Cross-Family Spot Check on high-risk PRs):* Run `cross-family-review` (`node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset diff --base <fixed-point>` on OpenAI Codex `gpt-6.2-sol` @ `medium`, or `--preset claude-fast` for small critical diffs <= 16 KiB) to catch Gemini blind spots.
 5. **Report strictly separated:**
    - `## Floor Guard` (verdict + any violations)

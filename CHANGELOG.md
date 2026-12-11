@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `two-axis-review`: Required end-to-end host-engine smoke verification for FFI/`cdylib`/native bridge boundary changes (`neversame#F-003`).
+- `before-building`: Added surface polarity/design token locking prompt before multi-page UI builds (`kairasystems-site#F-003`).
+
 ## [2.1.1] - 2026-12-11
 
 ### Added
