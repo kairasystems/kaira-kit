@@ -5,6 +5,14 @@ All notable changes to `kaira-kit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.3] - 2026-12-11
+
+### Added
+- `simplify-work`: Added hardened, user-invoked (`disable-model-invocation: true`) post-green branch consolidation skill with strict branch-only edit boundaries, ADR/seam guards, no-op exit, fresh-context audit for >3–5 file diffs, guarded shared reuse, test-first shortcut fixes, and `floor-guard.mjs` + `git diff --stat` verification.
+
+### Changed
+- `kaira-router`, `rules/AGENTS.md`, `tdd-seams`, `docs/SKILL_CATALOG.md`, `README.md`: Wired `/simplify-work` into the pre-review workflow and updated skill counts to 13 (9 user-invoked).
+
 ## [2.1.2] - 2026-12-11
 
 ### Added

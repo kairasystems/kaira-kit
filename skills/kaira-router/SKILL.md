@@ -21,7 +21,7 @@ Pick the lightest workflow that protects quality. Never run two competing main r
 | Quality bar setup or framework API verification | `constraints-guard`. |
 | Hard bug or performance regression | `diagnose-loop`. |
 | High-stakes / irreversible change or uncertainty audit | `doubt-interrogate`. |
-| Pre-merge cleanup & review | `no-comments` -> `two-axis-review`. |
+| Pre-merge cleanup & review | `simplify-work` *(multi-step branches)* -> `no-comments` -> `two-axis-review`. |
 | Cross-family second opinion (OpenAI Codex / low-quota Claude / visual QA) | `cross-family-review`. |
 | Rough session, paused/abandoned work, or recurring friction | `retro-evolve`. |
 

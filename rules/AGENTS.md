@@ -14,6 +14,7 @@
 - Instant 1-3 choices (0 tools) or 4x4 taste extraction: `before-building`
 - Multi-session foggy work (reframe -> frontier -> vertical slices): `horizon-map`
 - Requirements interview + `GLOSSARY.md` + ADRs + prototypes: `grill-domain`
+- Consolidate multi-step branch (dead code, scaffolding, shortcuts) before review: `simplify-work`
 - Strip comment bloat & eliminate workarounds before review: `no-comments`
 - Pre-merge gate (`floor-guard` + parallel Standards & Spec review): `two-axis-review`
 - Read-only second opinion (OpenAI Codex CLI & 16 KiB Claude): `cross-family-review`

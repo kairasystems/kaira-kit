@@ -22,7 +22,7 @@ Use these terms precisely: **module**, **interface**, **depth**, **seam**, **ada
 1. **Agree seams first:** Propose the public seam(s) under test (1 line each: what it catches and misses) and confirm with the user.
 2. **Red before green:** Write ONE failing behavioral test at that seam using an independent expected value (never recompute the code's own logic).
 3. **Minimal green:** Write only enough code to pass that test. Repeat one vertical slice at a time.
-4. **Defer refactoring** to review (`two-axis-review`); keep red-green cycles tight.
+4. **Defer refactoring** to post-build consolidation (`simplify-work`) or review (`two-axis-review`); keep red-green cycles tight.
 5. **Wide refactor exception:** When a mechanical rename/retype hits many call sites, sequence it as **expand -> migrate in green batches -> contract**.
 
 ## 3. Common Rationalizations

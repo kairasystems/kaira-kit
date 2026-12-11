@@ -17,7 +17,7 @@ For daily plugin development, iterate and dogfood new skill shapes on the `dev` 
 | Full UI redesign or security audit | Installed dedicated UI / security skill | `medium`–`high` | Visual QA / security scan + `floor-guard.mjs` |
 | Hard bug, crash, flake, or perf regression | `diagnose-loop` | `high` | Deterministic failing repro -> green fix |
 | Irreversible, billing, quota, or public API change | `doubt-interrogate` | `high` | Executed repro / eval in `docs/evals/` |
-| Pre-merge cleanup & post-session learning | `/no-comments` -> `/two-axis-review` -> `/retro-evolve` | `medium` | `floor-guard.mjs` + Standards + Spec |
+| Pre-merge cleanup & post-session learning | `[/simplify-work]` -> `/no-comments` -> `/two-axis-review` -> `/retro-evolve` | `medium` | `floor-guard.mjs` + Standards + Spec |
 
 > **Not sure which path fits?** Run `/kaira-router` with a 1-sentence goal to select the lightest workflow and reasoning effort tier.
 
@@ -27,12 +27,12 @@ For daily plugin development, iterate and dogfood new skill shapes on the `dev` 
 
 ### Recipe 1 — Greenfield or Foggy Multi-Session System
 
-**Chain:** `/before-building` -> `/horizon-map` -> `/grill-domain` -> `tdd-seams` + `constraints-guard` -> `/two-axis-review`
+**Chain:** `/before-building` -> `/horizon-map` -> `/grill-domain` -> `tdd-seams` + `constraints-guard` -> `[/simplify-work]` -> `/two-axis-review`
 
 1. Surface 1–3 high-leverage architectural choices before touching code (`/before-building`).
 2. Reframe ambiguous terms, chart a lean decision frontier in GitHub Issues or `docs/maps/<slug>.md`, stress-test 2 contrasting shapes, and carve vertical slices (`/horizon-map`).
 3. Resolve each frontier ticket via `/grill-domain` (`GLOSSARY.md`, verbatim ADRs, throwaway prototypes).
-4. Execute Slice 1 via `tdd-seams` + `constraints-guard`, then gate with `/two-axis-review`.
+4. Execute Slice 1 via `tdd-seams` + `constraints-guard`, optionally consolidate multi-step scaffolding via `/simplify-work`, then gate with `/two-axis-review`.
 
 ```text
 /before-building We need a multi-tenant webhook dispatcher with retry quotas and dead-letter replay.
@@ -40,12 +40,13 @@ For daily plugin development, iterate and dogfood new skill shapes on the `dev` 
 
 ### Recipe 2 — Single-Session Feature Build
 
-**Chain:** `/grill-domain` -> `tdd-seams` -> `/no-comments` -> `/two-axis-review`
+**Chain:** `/grill-domain` -> `tdd-seams` -> `[/simplify-work]` -> `/no-comments` -> `/two-axis-review`
 
 1. Settle domain vocabulary and edge cases in 1–2 clickable rounds (`/grill-domain`).
 2. Build in tight vertical red-green slices at public seams (`tdd-seams`).
-3. Strip narration bloat and fix any root-cause workarounds (`/no-comments`).
-4. Run `floor-guard.mjs` plus parallel Standards and Spec reviewers (`/two-axis-review`).
+3. *(Optional on multi-step builds)* Consolidate scaffolding, dead code, and shortcuts (`/simplify-work`).
+4. Strip narration bloat and fix any root-cause workarounds (`/no-comments`).
+5. Run `floor-guard.mjs` plus parallel Standards and Spec reviewers (`/two-axis-review`).
 
 ```text
 /grill-domain Add per-workspace rate-limit overrides to src/ratelimit/ before I implement it.
@@ -102,7 +103,7 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
 
 ---
 
-## 4. Complete 12-Skill Reference
+## 4. Complete 13-Skill Reference
 
 ### Group A: User-Invoked Slash Skills (`disable-model-invocation: true`, 0 Background Token Cost)
 
@@ -130,25 +131,31 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
    - **Chaining:** `/horizon-map` -> `/grill-domain` -> `tdd-seams`.
    - **Example:** `/grill-domain Interview me on subscription pause/resume states and update GLOSSARY.md.`
 
-5. **`/no-comments`** ([`SKILL.md`](../skills/no-comments/SKILL.md))
+5. **`/simplify-work`** ([`SKILL.md`](../skills/simplify-work/SKILL.md))
+   - **When to use:** After green tests on a multi-step branch to flatten intermediate scaffolding, consolidate same-invariant helpers, delete orphaned dead code/leftovers, and fix shortcuts properly with seam tests + `floor-guard.mjs`.
+   - **When to skip:** Single-slice or already-minimal diffs (`"Nothing worth simplifying"`), or failing test suites (fix red tests via `diagnose-loop` / `tdd-seams` first).
+   - **Chaining:** `tdd-seams` -> `/simplify-work` -> `/no-comments` -> `/two-axis-review`.
+   - **Example:** `/simplify-work Consolidate this branch against main without refactoring unrelated legacy code.`
+
+6. **`/no-comments`** ([`SKILL.md`](../skills/no-comments/SKILL.md))
    - **When to use:** Before code review to strip narration comments, commented-out code, and `MUST KILL` workarounds across your branch diff and untracked files.
    - **When to skip:** Empty diffs or pure documentation edits.
    - **Chaining:** `tdd-seams` -> `/no-comments` -> `/two-axis-review`.
    - **Example:** `/no-comments Audit my branch diff against main and eliminate any workaround comments.`
 
-6. **`/two-axis-review`** ([`SKILL.md`](../skills/two-axis-review/SKILL.md))
+7. **`/two-axis-review`** ([`SKILL.md`](../skills/two-axis-review/SKILL.md))
    - **When to use:** Pre-merge quality gate running `floor-guard.mjs` first, then parallel isolated Standards (Axis 1) and Spec (Axis 2) reviewers reporting top 5 `Freq x Impact` findings per axis.
    - **When to skip:** Before tests or builds exist for a slice.
    - **Chaining:** `/no-comments` -> `/two-axis-review` -> optional `/cross-family-review`.
    - **Example:** `/two-axis-review Review my branch against main using docs/designs/webhook-retries.md as the spec.`
 
-7. **`/cross-family-review`** ([`SKILL.md`](../skills/cross-family-review/SKILL.md))
+8. **`/cross-family-review`** ([`SKILL.md`](../skills/cross-family-review/SKILL.md))
    - **When to use:** Read-only second opinions via `scripts/second-opinion.mjs` on OpenAI Codex (`fast`, `diff`, `deep`, `visual`, `triage`) or `16 KiB`-capped Antigravity Claude (`claude-fast`, `claude-deep`, `claude-opus`).
    - **When to skip:** Routine edits where single-model tests and `floor-guard.mjs` suffice.
    - **Chaining:** `/two-axis-review` or `doubt-interrogate` -> `/cross-family-review`.
    - **Example:** `/cross-family-review Run --preset visual on preview.png to audit feed-scale legibility and claim accuracy.`
 
-8. **`/retro-evolve`** ([`SKILL.md`](../skills/retro-evolve/SKILL.md))
+9. **`/retro-evolve`** ([`SKILL.md`](../skills/retro-evolve/SKILL.md))
    - **When to use:** End of a rough session, after resolving a subtle bug, or when reviewing `.agent-memory/failures.jsonl` to promote concrete checks, shrink rules, or propose 1-change skill updates.
    - **When to skip:** Smooth sessions with no new failure modes (`KEEP_BASE`).
    - **Chaining:** Post-merge / post-session -> feeds deterministic guards and skills for future sessions.
@@ -156,25 +163,25 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
 
 ### Group B: Auto-Triggered Guardrail Skills
 
-9. **`tdd-seams`** ([`SKILL.md`](../skills/tdd-seams/SKILL.md))
-   - **When to use:** Implementing logic, fixing bugs, or refactoring across public module boundaries (agrees seams first, writes one failing behavioral test per vertical slice, checks must-not-break boundaries).
-   - **When to skip:** Pure copy, static assets, or markdown-only edits.
-   - **Chaining:** `/grill-domain` -> `tdd-seams` + `constraints-guard` -> `/no-comments`.
-   - **Example:** `Implement the retry backoff slice with tdd-seams; propose the public seam first.`
+10. **`tdd-seams`** ([`SKILL.md`](../skills/tdd-seams/SKILL.md))
+    - **When to use:** Implementing logic, fixing bugs, or refactoring across public module boundaries (agrees seams first, writes one failing behavioral test per vertical slice, checks must-not-break boundaries).
+    - **When to skip:** Pure copy, static assets, or markdown-only edits.
+    - **Chaining:** `/grill-domain` -> `tdd-seams` + `constraints-guard` -> `/simplify-work` -> `/no-comments`.
+    - **Example:** `Implement the retry backoff slice with tdd-seams; propose the public seam first.`
 
-10. **`constraints-guard`** ([`SKILL.md`](../skills/constraints-guard/SKILL.md))
+11. **`constraints-guard`** ([`SKILL.md`](../skills/constraints-guard/SKILL.md))
     - **When to use:** Setting up `CONSTRAINTS.md` with an external check, running `floor-guard.mjs`, or verifying third-party library/framework APIs against official docs before writing code.
     - **When to skip:** Purely standard-library code with an established `CONSTRAINTS.md`.
     - **Chaining:** Paired with `tdd-seams` during builds and `/two-axis-review` at merge.
     - **Example:** `Use constraints-guard to set up CONSTRAINTS.md for this TypeScript service and verify the floor.`
 
-11. **`diagnose-loop`** ([`SKILL.md`](../skills/diagnose-loop/SKILL.md))
+12. **`diagnose-loop`** ([`SKILL.md`](../skills/diagnose-loop/SKILL.md))
     - **When to use:** Bugs, test failures, crashes, flakes, or performance regressions — enforces a fast red reproduction command before reading code to theorize.
     - **When to skip:** New greenfield features with no failing behavior.
     - **Chaining:** `diagnose-loop` -> `tdd-seams` (regression test) -> `/two-axis-review`.
     - **Example:** `Follow diagnose-loop to isolate why worker-pool exits 1 under concurrent load.`
 
-12. **`doubt-interrogate`** ([`SKILL.md`](../skills/doubt-interrogate/SKILL.md))
+13. **`doubt-interrogate`** ([`SKILL.md`](../skills/doubt-interrogate/SKILL.md))
     - **When to use:** Adversarial verification (`doubt`, executed `interrogate`, `decisions`, or `risky-changes` evals) on high-stakes diffs, billing/quota logic, or contested designs.
     - **When to skip:** Low-risk local refactors.
     - **Chaining:** `doubt-interrogate` -> `/cross-family-review` -> `/two-axis-review`.
