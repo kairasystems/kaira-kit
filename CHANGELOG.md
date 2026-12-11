@@ -5,11 +5,21 @@ All notable changes to `kaira-kit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.2] - 2026-12-11
 
 ### Added
 - `two-axis-review`: Required end-to-end host-engine smoke verification for FFI/`cdylib`/native bridge boundary changes (`neversame#F-003`).
 - `before-building`: Added surface polarity/design token locking prompt before multi-page UI builds (`kairasystems-site#F-003`).
+
+### Security
+- `command-guard.mjs`: Closed shell/PowerShell parser bypasses including subshell/group pipeline downloaders (`$(...)`, `& { ... }`), unmatched brace trapping, backslash escape bypasses, `env -S`/`--split-string` extraction, normalized POSIX path targets (`/./`, `/../`), `iex` common parameter stripping, remote-vs-refspec `git push` detection, and Windows `\\.\PhysicalDrive*` backslash preservation after `=`.
+- `floor-guard.mjs`: Hardened git invocations (`-c core.fsmonitor=false`, `--no-textconv`), fixed single-`*` glob DP matching across `/`, carved test files out of `.constraintsignore` ignores, flagged staged binary non-media diffs (`[unscanned-binary-diff]`), flagged all added rows under `## Exceptions`, added `[invalid-constraintsignore]` for symlinked/oversized ignore files, and preserved `R100` unchanged test-to-test renames.
+- `second-opinion.mjs`: Resolved `--out` paths safely from `process.cwd()` with symlink-ancestor checks (`assertNoSymlinkAncestors`), sanitized `--file` header labels (`sanitizeHeaderLabel`), and simplified markdown fence generation (`makeFence`).
+- `memory-audit.mjs`: Enforced root symlink containment (`rootReal`) in `maybeAddProject` and sanitized terminal output on stderr (`sanitizeTerminalText`).
+- `ci.yml` / `.gitignore`: Added hardened CI workflow checks and ignored external/local audit scratch artifacts.
+
+### Fixed
+- `test-guards.mjs`: Expanded regression coverage to 157 assertions across bypass mutations, glob matching, `.constraintsignore` rules, `R100` test renames, binary diffs, and guard edge cases; removed dead Windows `codex.cmd` shim execution.
 
 ## [2.1.1] - 2026-12-11
 

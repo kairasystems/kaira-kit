@@ -1,14 +1,21 @@
 #!/usr/bin/env node
-/**
- * floor-guard.mjs — Cross-platform diff-scoped enforcement of the quality floor.
- * Detects agent shortcuts to green: silenced checkers, unfinished stubs, weakened tests,
- * loosened CONSTRAINTS.md thresholds, and untracked exceptions.
- * Exit codes: 0 = clean, 1 = violations found, 2 = operational error.
- * Never prints matched line content so secrets cannot leak into logs.
- */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SELF_SCRIPTS_DIR = (() => {
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  try {
+    return fs.realpathSync(dir);
+  } catch {
+    return path.resolve(dir);
+  }
+})();
+const SELF_GUARD_FILES = new Set([
+  path.join(SELF_SCRIPTS_DIR, 'floor-guard.mjs'),
+  path.join(SELF_SCRIPTS_DIR, 'test-guards.mjs'),
+]);
 
 function parseArgs(argv) {
   let base = null;
@@ -30,9 +37,10 @@ function bail(msg) {
 
 function git(args, cwd) {
   try {
-    return execFileSync('git', args, {
+    return execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], {
       cwd,
       encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch {
@@ -42,6 +50,7 @@ function git(args, cwd) {
 
 function resolveBase(explicitBase, top) {
   if (explicitBase) {
+    if (explicitBase.startsWith('-')) bail(`invalid base ref: ${explicitBase}`);
     const ok = git(['rev-parse', '--verify', explicitBase], top);
     if (!ok) bail(`base ref not found: ${explicitBase}`);
     return explicitBase;
@@ -54,23 +63,95 @@ function resolveBase(explicitBase, top) {
   bail('no base ref found (tried origin/main, main, origin/master, master, HEAD~1); pass --base <ref>');
 }
 
+function tokenizeGlob(pattern) {
+  const tokens = [];
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === '*') {
+      if (pattern[i + 1] === '*') {
+        while (pattern[i + 1] === '*') i++;
+        if (tokens.length === 0 || tokens[tokens.length - 1].type !== 'globstar') {
+          tokens.push({ type: 'globstar' });
+        }
+      } else if (tokens.length === 0 || tokens[tokens.length - 1].type !== 'star') {
+        tokens.push({ type: 'star' });
+      }
+    } else if (ch === '?') {
+      tokens.push({ type: 'any' });
+    } else {
+      tokens.push({ type: 'char', ch });
+    }
+  }
+  return tokens;
+}
+
+function matchGlobTokens(tokens, text) {
+  const m = tokens.length;
+  let dp = new Uint8Array(m + 1);
+  dp[0] = 1;
+  for (let j = 1; j <= m; j++) {
+    if (tokens[j - 1].type === 'globstar' || tokens[j - 1].type === 'star') {
+      dp[j] = dp[j - 1];
+    }
+  }
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const next = new Uint8Array(m + 1);
+    for (let j = 1; j <= m; j++) {
+      const tok = tokens[j - 1];
+      if (tok.type === 'globstar') {
+        next[j] = dp[j] || next[j - 1] ? 1 : 0;
+      } else if (tok.type === 'star') {
+        next[j] = (ch !== '/' && dp[j]) || next[j - 1] ? 1 : 0;
+      } else if (tok.type === 'any') {
+        next[j] = dp[j - 1];
+      } else if (tok.ch === ch) {
+        next[j] = dp[j - 1];
+      }
+    }
+    dp = next;
+  }
+  return dp[m] === 1;
+}
+
+function isBroadIgnorePattern(tokens) {
+  return (
+    matchGlobTokens(tokens, 'CONSTRAINTS.md') ||
+    matchGlobTokens(tokens, 'pkg/CONSTRAINTS.md') ||
+    matchGlobTokens(tokens, '.constraintsignore') ||
+    matchGlobTokens(tokens, 'tests/sample.test.ts') ||
+    (matchGlobTokens(tokens, 'src/__probe__.ts') && matchGlobTokens(tokens, 'pkg/sub/file.test.ts'))
+  );
+}
+
 function loadIgnoreMatchers(top) {
   const ignoreFile = path.join(top, '.constraintsignore');
-  if (!fs.existsSync(ignoreFile)) return [];
+  let stat;
+  try {
+    stat = fs.lstatSync(ignoreFile);
+  } catch {
+    return { matchers: [], broadLines: [], invalidReason: null };
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    return { matchers: [], broadLines: [], invalidReason: '.constraintsignore (must be a regular non-symlink file)' };
+  }
+  if (stat.size > 64 * 1024) {
+    return { matchers: [], broadLines: [], invalidReason: '.constraintsignore (exceeds 64 KiB)' };
+  }
   const lines = fs.readFileSync(ignoreFile, 'utf8').split(/\r?\n/);
   const matchers = [];
-  for (const raw of lines) {
-    const trimmed = raw.trim();
+  const broadLines = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim().replace(/\\/g, '/');
     if (!trimmed || trimmed.startsWith('#')) continue;
-    const escaped = trimmed
-      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-      .replace(/\*\*/g, '::GLOBSTAR::')
-      .replace(/\*/g, '[^/]*')
-      .replace(/::GLOBSTAR::/g, '.*')
-      .replace(/\?/g, '.');
-    matchers.push(new RegExp(`^${escaped}$`));
+    const tokens = tokenizeGlob(trimmed);
+    if (isBroadIgnorePattern(tokens)) {
+      broadLines.push(i + 1);
+      continue;
+    }
+    matchers.push(tokens);
   }
-  return matchers;
+  return { matchers, broadLines, invalidReason: null };
 }
 
 const { base: argBase, cwd: argCwd } = parseArgs(process.argv);
@@ -84,18 +165,94 @@ if (!mergeBase && baseRef === 'HEAD~1') {
 }
 if (!mergeBase) bail(`no merge base against ${baseRef}`);
 
-const trackedDiff = git(['-c', 'core.quotePath=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.noprefix=false', 'diff', '--no-ext-diff', '--unified=0', mergeBase, '--'], top);
+const trackedDiff = git(
+  [
+    '-c',
+    'core.quotePath=false',
+    '-c',
+    'diff.mnemonicPrefix=false',
+    '-c',
+    'diff.noprefix=false',
+    '-c',
+    'diff.renames=false',
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-renames',
+    '--unified=0',
+    mergeBase,
+    '--',
+  ],
+  top
+);
 if (trackedDiff === null) bail(`could not diff against ${mergeBase}`);
+
+const numstatRaw = git(
+  [
+    '-c',
+    'core.quotePath=false',
+    '-c',
+    'diff.renames=false',
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-renames',
+    '--numstat',
+    '-z',
+    mergeBase,
+    '--',
+  ],
+  top
+);
+
+const exactTestRenameRaw = git(
+  [
+    '-c',
+    'core.quotePath=false',
+    '-c',
+    'diff.renames=true',
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--diff-filter=R',
+    '--find-renames=100%',
+    '--name-status',
+    '-z',
+    mergeBase,
+    '--',
+  ],
+  top
+);
 
 const untrackedRaw = git(['ls-files', '-z', '--others', '--exclude-standard'], top);
 if (untrackedRaw === null) bail('could not list untracked files');
 
-const ignoreMatchers = loadIgnoreMatchers(top);
-const isIgnored = (rel) => ignoreMatchers.some((rx) => rx.test(rel));
+const isTest = (f) => /(?:^|\/)(?:test|tests|__tests__)\/|(?:\.(?:test|spec)\.|_test\.|test_)/i.test(f);
+const isConstraints = (f) => /(?:^|\/)CONSTRAINTS\.md$/.test(f);
+const { matchers: ignoreMatchers, broadLines: broadIgnoreLines, invalidReason: invalidIgnoreReason } = loadIgnoreMatchers(top);
+const isIgnored = (rel) => {
+  if (!rel || isConstraints(rel) || rel === '.constraintsignore' || isTest(rel)) return false;
+  return ignoreMatchers.some((tokens) => matchGlobTokens(tokens, rel));
+};
+
+const renamedTests = new Set();
+if (exactTestRenameRaw) {
+  const parts = exactTestRenameRaw.split('\0');
+  for (let i = 0; i + 2 < parts.length; i += 3) {
+    const status = parts[i];
+    const oldP = parts[i + 1].replace(/\\/g, '/');
+    const newP = parts[i + 2].replace(/\\/g, '/');
+    if (status === 'R100' && isTest(oldP) && isTest(newP)) {
+      renamedTests.add(oldP);
+    }
+  }
+}
 
 const added = [];
 const removed = [];
 const deleted = [];
+const unscannedUntracked = [];
+const unscannedBinaryDiff = [];
 
 function unquoteGitHeaderPath(raw) {
   let s = raw;
@@ -158,7 +315,7 @@ for (const line of trackedDiff.split(/\r?\n/)) {
     } else if (line.startsWith('+++ ')) {
       const newFile = unquoteGitHeaderPath(line.slice(4));
       file = newFile === '/dev/null' ? oldFile : newFile;
-      if (newFile === '/dev/null' && !isIgnored(file)) {
+      if (newFile === '/dev/null' && !isIgnored(file) && !renamedTests.has(file)) {
         deleted.push(file);
       }
     }
@@ -171,19 +328,42 @@ for (const line of trackedDiff.split(/\r?\n/)) {
   }
 }
 
+const BINARY_EXT_RX = /\.(?:png|jpe?g|gif|webp|ico|woff2?|ttf|eot|pdf|zip|gz|tar|wasm|exe|dll|so|dylib|bin|mp3|mp4|mov|avi)$/i;
+
+if (numstatRaw) {
+  for (const rec of numstatRaw.split('\0')) {
+    if (!rec.startsWith('-\t-\t')) continue;
+    const rel = rec.slice(3).replace(/\\/g, '/');
+    if (rel && !isIgnored(rel) && !BINARY_EXT_RX.test(rel)) {
+      unscannedBinaryDiff.push(rel);
+    }
+  }
+}
+
 for (const relRaw of untrackedRaw.split('\0')) {
-  const rel = relRaw.trim().replace(/\\/g, '/');
+  const rel = relRaw.replace(/\\/g, '/');
   if (!rel || isIgnored(rel)) continue;
   const full = path.join(top, rel);
   let stat;
   try {
-    stat = fs.statSync(full);
+    stat = fs.lstatSync(full);
   } catch {
     continue;
   }
-  if (!stat.isFile() || stat.size > 1024 * 1024) continue;
+  if (stat.isSymbolicLink() || !stat.isFile()) continue;
+  if (stat.size > 1024 * 1024) {
+    if (!BINARY_EXT_RX.test(rel)) {
+      unscannedUntracked.push(`${rel} (exceeds 1 MiB)`);
+    }
+    continue;
+  }
   const buf = fs.readFileSync(full);
-  if (buf.includes(0)) continue;
+  if (buf.includes(0)) {
+    if (!BINARY_EXT_RX.test(rel)) {
+      unscannedUntracked.push(`${rel} (contains NUL byte)`);
+    }
+    continue;
+  }
   const lines = buf.toString('utf8').split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     added.push({ file: rel, line: i + 1, text: lines[i] });
@@ -194,10 +374,28 @@ const findings = [];
 const flag = (rule, where) => findings.push({ rule, where });
 const at = (l) => `${l.file}:${l.line}`;
 const atBase = (l) => `${l.oldPath}:${l.line} (removed)`;
-const isTest = (f) => /(?:^|\/)(?:test|tests|__tests__)\/|(?:\.(?:test|spec)\.|_test\.|test_)/i.test(f);
-const isConstraints = (f) => /(?:^|\/)CONSTRAINTS\.md$/.test(f);
 const isDoc = (f) => /\.(?:md|mdx|txt)$/i.test(f);
-const isSelfGuard = (f) => /(?:^|\/)(?:floor-guard|test-guards)\.mjs$/.test(f);
+const isSelfGuard = (f) => {
+  const candidate = path.resolve(top, f);
+  try {
+    return SELF_GUARD_FILES.has(fs.realpathSync(candidate));
+  } catch {
+    return SELF_GUARD_FILES.has(candidate);
+  }
+};
+
+if (invalidIgnoreReason) {
+  flag('invalid-constraintsignore', invalidIgnoreReason);
+}
+for (const lineNo of broadIgnoreLines) {
+  flag('broad-constraintsignore', `.constraintsignore:${lineNo}`);
+}
+for (const entry of unscannedUntracked) {
+  flag('unscanned-untracked-file', entry);
+}
+for (const rel of unscannedBinaryDiff) {
+  flag('unscanned-binary-diff', `${rel} (binary diff omitted)`);
+}
 
 const SUPPRESSIONS = /@ts-ignore|@ts-nocheck|@ts-expect-error|eslint-disable|biome-ignore|oxlint-disable|#\s*noqa|#\s*type:\s*ignore|istanbul ignore|c8 ignore|nosemgrep|gitleaks:allow|Stryker disable/;
 const STUBS = /throw new (?:Error|NotImplementedError?)\s*\([^)]*not implemented|raise NotImplementedError\b|catch\s*(?:\([^)]*\))?\s*\{\s*\}|\bpass\s*#\s*stub\b|\b(?:TODO|FIXME)\b/i;
@@ -246,13 +444,51 @@ function hasHardcodedUserPath(text) {
   return false;
 }
 
+const EXCEPTION_ROW_RX = /^\|\s*(?:[WE]\d+|[A-Z]{2,10}-\d+)\s*\|/;
+
+function loadExceptionRowLines(filePath) {
+  const full = path.join(top, filePath);
+  const rows = new Set();
+  try {
+    const text = fs.readFileSync(full, 'utf8');
+    const lines = text.split(/\r?\n/);
+    let inExceptions = false;
+    for (let i = 0; i < lines.length; i++) {
+      const s = lines[i].trim();
+      if (/^#+\s*exceptions\b/i.test(s)) {
+        inExceptions = true;
+        continue;
+      }
+      if (/^#+\s/.test(s)) {
+        inExceptions = false;
+        continue;
+      }
+      if (inExceptions && s.startsWith('|') && !/^\|\s*id\s*\|/i.test(s) && !/^\|[\s:|-]+\|$/.test(s)) {
+        rows.add(i + 1);
+      }
+    }
+  } catch {
+    // Missing/deleted CONSTRAINTS.md
+  }
+  return rows;
+}
+
+const exceptionLinesByFile = new Map();
+const isAddedException = (l) => {
+  if (EXCEPTION_ROW_RX.test(l.text.trim())) return true;
+  if (!exceptionLinesByFile.has(l.file)) {
+    exceptionLinesByFile.set(l.file, loadExceptionRowLines(l.file));
+  }
+  return exceptionLinesByFile.get(l.file).has(l.line);
+};
+
 for (const l of added) {
   if (isSelfGuard(l.file)) continue;
   if (hasHardcodedUserPath(l.text)) {
     flag('hardcoded-user-path', at(l));
   }
   if (isConstraints(l.file)) {
-    if (/^\|\s*(?:W|E)\d+\s*\|/.test(l.text)) {
+    if (isAddedException(l)) {
       flag('new-exception', at(l));
     }
     continue;
@@ -273,7 +509,7 @@ for (const f of deleted) {
 }
 
 for (const l of removed) {
-  if (isTest(l.file) && !deleted.includes(l.file) && /\b(?:expect|assert|should)\b/.test(l.text)) {
+  if (isTest(l.file) && !deleted.includes(l.file) && !renamedTests.has(l.file) && /\b(?:expect|assert|should)\b/.test(l.text)) {
     flag('assertion-removed', atBase(l));
   }
 }
@@ -282,9 +518,11 @@ const ruleKey = (t) => {
   const s = t.trim();
   if (s.startsWith('|')) return s.split('|').map((c) => c.trim()).filter(Boolean)[0] ?? '';
   if (/^[-*] /.test(s)) return s.slice(2).split(':')[0].trim();
+  if (/^\d+\.\s+/.test(s)) return s.replace(/^\d+\.\s+/, '').split(':')[0].trim();
   return null;
 };
-const isException = (t) => /^\|\s*(?:W|E)\d+\s*\|/.test(t.trim());
+const isException = (t) => EXCEPTION_ROW_RX.test(t.trim());
+const ruleSkeleton = (t) => t.replace(/\d+(?:\.\d+)?/g, '<N>').replace(/\s+/g, ' ').trim();
 const MIN_BEFORE = /(?:>=|>|≥|at least|minimum|\bmin\b|no less than|not fall|not drop)\s*$/;
 const MAX_BEFORE = /(?:<=|<|≤|at most|maximum|\bmax\b|no more than|under|below|not grow|not exceed)\s*$/;
 const MIN_AFTER = /^\s*\S*\s*(?:\|\s*)?(?:or more|or higher|must not fall|must not drop)/;
@@ -310,13 +548,17 @@ function thresholds(t) {
 
 const removedRules = removed.filter((l) => isConstraints(l.file) && ruleKey(l.text) !== null);
 const addedRules = added.filter((l) => isConstraints(l.file) && ruleKey(l.text) !== null);
+const matchedAdded = new Set();
 
 for (const r of removedRules) {
-  const a = addedRules.find((x) => ruleKey(x.text) === ruleKey(r.text));
-  if (!a) {
+  const key = ruleKey(r.text);
+  const idx = addedRules.findIndex((x, i) => !matchedAdded.has(i) && x.file === r.file && ruleKey(x.text) === key);
+  if (idx === -1) {
     if (!isException(r.text)) flag('rule-removed', atBase(r));
     continue;
   }
+  matchedAdded.add(idx);
+  const a = addedRules[idx];
   const before = thresholds(r.text);
   const after = thresholds(a.text);
   let verdict = null;
@@ -333,7 +575,11 @@ for (const r of removedRules) {
       }
     });
   }
-  if (verdict) flag(verdict, `${atBase(r)} -> ${at(a)}`);
+  if (verdict) {
+    flag(verdict, `${atBase(r)} -> ${at(a)}`);
+  } else if (ruleSkeleton(r.text) !== ruleSkeleton(a.text)) {
+    flag('rule-changed', `${atBase(r)} -> ${at(a)}`);
+  }
 }
 
 if (findings.length === 0) {

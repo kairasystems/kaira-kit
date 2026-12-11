@@ -1,16 +1,19 @@
 #!/usr/bin/env node
-/**
- * memory-audit.mjs — Validate `.agent-memory/failures.jsonl` files and aggregate
- * unpromoted evolution signals across local repositories and `<PLUGIN_ROOT>`.
- * Exit codes: 0 = valid, 1 = schema/JSON errors, 2 = CLI usage error.
- */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
+const PLUGIN_ROOT_REAL = (() => {
+  try {
+    return fs.realpathSync(PLUGIN_ROOT);
+  } catch {
+    return PLUGIN_ROOT;
+  }
+})();
 
+const MAX_FAILURE_FILE_BYTES = 2 * 1024 * 1024;
 const VALID_SEVERITIES = new Set(['low', 'medium', 'high', 'critical']);
 const TARGET_SLUG_RX = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const VALID_STATUSES = new Set(['open', 'resolved']);
@@ -25,6 +28,27 @@ const REQUIRED_NON_EMPTY_STRINGS = [
   'improvement_idea',
   'source',
 ];
+
+function isInsideDir(parentReal, childReal) {
+  const rel = path.relative(parentReal, childReal);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function isValidCalendarDate(str) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) return false;
+  const [y, m, d] = str.split('-').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function sanitizeTerminalText(str) {
+  return String(str)
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    .trim();
+}
 
 function usage() {
   return `Usage: node memory-audit.mjs [options]
@@ -75,44 +99,72 @@ function parseArgs(argv) {
   return opts;
 }
 
+function isIgnorableFsError(err) {
+  return Boolean(
+    err && (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.code === 'EACCES' || err.code === 'ELOOP')
+  );
+}
+
 function discoverFailureFiles(roots) {
   const seen = new Set();
   const files = [];
 
-  const maybeAdd = (candidate) => {
-    if (!fs.existsSync(candidate)) return;
+  const maybeAddProject = (projectDir, expectedContainerReal) => {
+    const memDir = path.join(projectDir, '.agent-memory');
+    const candidate = path.join(memDir, 'failures.jsonl');
+    let real;
     try {
-      const real = fs.realpathSync(candidate);
-      if (seen.has(real)) return;
-      if (fs.statSync(real).isFile()) {
-        seen.add(real);
-        files.push(real);
-      }
-    } catch {
-      // Ignore inaccessible candidate
+      const memStat = fs.lstatSync(memDir);
+      if (memStat.isSymbolicLink() || !memStat.isDirectory()) return;
+
+      const fileLstat = fs.lstatSync(candidate);
+      if (fileLstat.isSymbolicLink() || !fileLstat.isFile()) return;
+
+      real = fs.realpathSync(candidate);
+    } catch (err) {
+      if (isIgnorableFsError(err)) return;
+      throw err;
     }
+    if (expectedContainerReal && !isInsideDir(expectedContainerReal, real)) return;
+    if (seen.has(real)) return;
+    seen.add(real);
+    files.push(real);
   };
 
   for (const root of roots) {
     if (!fs.existsSync(root)) continue;
-    let stat;
+    let rootReal;
     try {
-      stat = fs.statSync(root);
-    } catch {
-      continue;
+      const stat = fs.statSync(root);
+      if (!stat.isDirectory()) continue;
+      rootReal = fs.realpathSync(root);
+    } catch (err) {
+      if (isIgnorableFsError(err)) continue;
+      throw err;
     }
-    if (!stat.isDirectory()) continue;
 
-    maybeAdd(path.join(root, '.agent-memory', 'failures.jsonl'));
+    maybeAddProject(root, rootReal);
     let entries;
     try {
       entries = fs.readdirSync(root, { withFileTypes: true });
-    } catch {
-      continue;
+    } catch (err) {
+      if (isIgnorableFsError(err)) continue;
+      throw err;
     }
     for (const entry of entries) {
-      if (entry.isDirectory() || entry.isSymbolicLink()) {
-        maybeAdd(path.join(root, entry.name, '.agent-memory', 'failures.jsonl'));
+      if (entry.isDirectory()) {
+        maybeAddProject(path.join(root, entry.name), rootReal);
+      } else if (entry.isSymbolicLink()) {
+        const subPath = path.join(root, entry.name);
+        let subReal;
+        try {
+          subReal = fs.realpathSync(subPath);
+          if (!fs.statSync(subReal).isDirectory()) continue;
+        } catch (err) {
+          if (isIgnorableFsError(err)) continue;
+          throw err;
+        }
+        maybeAddProject(subPath, rootReal);
       }
     }
   }
@@ -131,8 +183,8 @@ function validateRow(row, seenIds) {
       rowErrors.push(`missing or empty string field "${field}"`);
     }
   }
-  if (typeof row.date === 'string' && row.date.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) {
-    rowErrors.push(`invalid date "${row.date}" (expected YYYY-MM-DD)`);
+  if (typeof row.date === 'string' && row.date.trim() && !isValidCalendarDate(row.date)) {
+    rowErrors.push(`invalid date "${row.date}" (expected valid YYYY-MM-DD calendar date)`);
   }
   if (!VALID_SEVERITIES.has(row.severity)) {
     rowErrors.push(`invalid severity "${String(row.severity)}"`);
@@ -172,7 +224,22 @@ function main() {
 
   for (const filePath of files) {
     const project = path.basename(path.dirname(path.dirname(filePath)));
-    const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+    const provenance = isInsideDir(PLUGIN_ROOT_REAL, filePath) ? 'plugin-root' : 'external-root';
+
+    let rawText;
+    try {
+      const stat = fs.lstatSync(filePath);
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_FAILURE_FILE_BYTES) {
+        errors.push({ file: filePath, line: 0, reason: `unreadable or oversized file (> ${MAX_FAILURE_FILE_BYTES} bytes)` });
+        continue;
+      }
+      rawText = fs.readFileSync(filePath, 'utf8');
+    } catch {
+      errors.push({ file: filePath, line: 0, reason: 'failed to read failures.jsonl' });
+      continue;
+    }
+
+    const lines = rawText.split(/\r?\n/);
     const seenIds = new Set();
 
     for (let i = 0; i < lines.length; i++) {
@@ -184,8 +251,8 @@ function main() {
       let row;
       try {
         row = JSON.parse(trimmed);
-      } catch (err) {
-        errors.push({ file: filePath, line: lineNo, reason: `invalid JSON (${err.message})` });
+      } catch {
+        errors.push({ file: filePath, line: lineNo, reason: 'invalid JSON syntax' });
         continue;
       }
 
@@ -203,6 +270,7 @@ function main() {
 
       items.push({
         project,
+        provenance,
         file: filePath,
         line: lineNo,
         id: row.id,
@@ -229,12 +297,16 @@ function main() {
         '\n'
     );
     for (const item of items) {
+      const safeProject = sanitizeTerminalText(item.project);
+      const safeId = sanitizeTerminalText(item.id);
+      const safeSkill = sanitizeTerminalText(item.skill_or_check);
+      const safeIdea = sanitizeTerminalText(item.improvement_idea);
       process.stdout.write(
-        `  [${item.kit_target}] ${item.project}#${item.id} (${item.severity}, ${item.status}, promoted=${item.promoted}): ${item.skill_or_check} -> ${item.improvement_idea}\n`
+        `  [${item.kit_target}|${item.provenance}] ${safeProject}#${safeId} (${item.severity}, ${item.status}, promoted=${item.promoted}): ${safeSkill} -> ${safeIdea}\n`
       );
     }
     for (const err of errors) {
-      process.stderr.write(`  [schema-error] ${err.file}:${err.line}: ${err.reason}\n`);
+      process.stderr.write(`  [schema-error] ${sanitizeTerminalText(err.file)}:${err.line}: ${sanitizeTerminalText(err.reason)}\n`);
     }
   }
 

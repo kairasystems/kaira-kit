@@ -1,30 +1,5 @@
 #!/usr/bin/env node
-/**
- * second-opinion.mjs — Deterministic read-only cross-family review runner for kaira-kit.
- *
- * Bridges Antigravity (Gemini 4 primary) to:
- *   1. OpenAI Codex CLI (separate ChatGPT/OpenAI quota; 0% Antigravity quota)
- *      - diff   : gpt-6.2-sol   @ medium (500k ctx, everyday diff/code review)
- *      - fast   : gpt-6.2-sol   @ low    (500k ctx, rapid sanity check)
- *      - deep   : gpt-6.2-astra @ high   (272k ctx, hard bugs & architecture critique)
- *      - visual : gpt-6.1-terra @ medium (500k ctx, UI/screenshot QA via --image)
- *      - triage : gpt-6-luna    @ low    (272k ctx, ultra-cheap read-only triage)
- *   2. Antigravity Claude CLI (strictly bounded single-shot read-only calls)
- *      - claude-fast : claude-sonnet-5-5-medium
- *      - claude-deep : claude-sonnet-5-5-high
- *      - claude-opus : claude-opus-5-5-medium (rare tie-breaker)
- *
- * Guardrails:
- *   - Read-only always (Codex: --sandbox read-only --ephemeral --ignore-user-config;
- *     Claude/agy: --sandbox --disable-slash-commands --print-timeout).
- *   - Extracts git diffs (including untracked text files) in Node and sends inline for a
- *     fast, single-turn review with zero Windows sandbox shell failures and lower quota burn.
- *   - Blocks `--effort ultra` unless `--allow-ultra` is explicitly passed.
- *   - Enforces a 16 KiB default payload cap on Claude calls to protect scarce quota.
- *   - Pipes prompt via closed stdin to `codex exec -` so non-TTY child runs never hang.
- */
 import { execFileSync, spawnSync } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,6 +17,91 @@ const PRESETS = {
 
 const CODEX_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const CLAUDE_EFFORTS = new Set(['low', 'medium', 'high']);
+const MODEL_ID_RX = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/;
+
+const SAFE_ENV_EXACT = new Set([
+  'PATH',
+  'PATHEXT',
+  'SYSTEMROOT',
+  'COMSPEC',
+  'WINDIR',
+  'OS',
+  'NUMBER_OF_PROCESSORS',
+  'PROCESSOR_ARCHITECTURE',
+  'PROGRAMFILES',
+  'PROGRAMFILES(X86)',
+  'PROGRAMDATA',
+  'HOME',
+  'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'SHELL',
+  'TERM',
+  'COLORTERM',
+  'NO_COLOR',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'NODE_EXTRA_CA_CERTS',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'ALL_PROXY',
+]);
+const SAFE_ENV_PREFIXES = [
+  'LC_',
+  'XDG_',
+  'OPENAI_',
+  'CODEX_',
+  'ANTHROPIC_',
+  'CLAUDE_',
+  'GEMINI_',
+  'AGY_',
+  'GOOGLE_',
+  'CHATGPT_',
+];
+
+function buildSafeSubprocessEnv() {
+  const clean = {};
+  for (const [key, val] of Object.entries(process.env)) {
+    if (val === undefined) continue;
+    const upper = key.toUpperCase();
+    if (SAFE_ENV_EXACT.has(upper) || SAFE_ENV_PREFIXES.some((p) => upper.startsWith(p))) {
+      clean[key] = val;
+    }
+  }
+  return clean;
+}
+
+function isInsideDir(parentReal, childReal) {
+  const rel = path.relative(parentReal, childReal);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function makeFence(text) {
+  let maxRun = 0;
+  let cur = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '`') {
+      cur++;
+      if (cur > maxRun) maxRun = cur;
+    } else {
+      cur = 0;
+    }
+  }
+  return '`'.repeat(Math.max(3, maxRun + 1));
+}
+
+function sanitizeHeaderLabel(text) {
+  return String(text).replace(/[\r\n\x00-\x1f\x7f]/g, ' ').trim();
+}
 
 function buildPreamble(allowTools) {
   const lines = [
@@ -184,7 +244,7 @@ function parseArgs(argv) {
         break;
       }
       case '--out':
-        opts.out = path.resolve(next());
+        opts.out = next();
         break;
       case '--dry-run':
         opts.dryRun = true;
@@ -209,7 +269,23 @@ function isLikelyText(buf) {
   return true;
 }
 
-function extractGitDiff(opts) {
+function readRegularFileBounded(filePath, maxFileBytes, label) {
+  let lstat;
+  try {
+    lstat = fs.lstatSync(filePath);
+  } catch {
+    fail(`${label} not found: ${filePath}`);
+  }
+  if (lstat.isSymbolicLink() || !lstat.isFile()) {
+    fail(`${label} must be a regular non-symlink file: ${filePath}`);
+  }
+  if (lstat.size > maxFileBytes) {
+    fail(`${label} (${lstat.size} bytes) exceeds pre-read limit (${maxFileBytes} bytes): ${filePath}`);
+  }
+  return fs.readFileSync(filePath, 'utf8');
+}
+
+function extractGitDiff(opts, maxBytes) {
   const runGit = (args) => {
     try {
       return execFileSync('git', args, {
@@ -222,14 +298,40 @@ function extractGitDiff(opts) {
     }
   };
 
+  let cwdReal;
+  try {
+    cwdReal = fs.realpathSync(opts.cwd);
+  } catch {
+    cwdReal = path.resolve(opts.cwd);
+  }
+
+  const maxUntrackedRead = Math.max(maxBytes, 1024 * 1024);
+
   const collectUntracked = () => {
     const raw = runGit(['ls-files', '-z', '--others', '--exclude-standard']);
     const files = raw.split('\0').filter(Boolean);
     const sections = [];
     for (const rel of files) {
       const full = path.resolve(opts.cwd, rel);
-      if (!fs.existsSync(full) || !fs.statSync(full).isFile()) continue;
-      const buf = fs.readFileSync(full);
+      let lstat;
+      try {
+        lstat = fs.lstatSync(full);
+      } catch {
+        continue;
+      }
+      if (lstat.isSymbolicLink() || !lstat.isFile()) continue;
+      let real;
+      try {
+        real = fs.realpathSync(full);
+      } catch {
+        continue;
+      }
+      if (!isInsideDir(cwdReal, real)) continue;
+      if (lstat.size > maxUntrackedRead) {
+        sections.push(`--- /dev/null\n+++ b/${rel}\n(oversized untracked file omitted, ${lstat.size} bytes)`);
+        continue;
+      }
+      const buf = fs.readFileSync(real);
       if (!isLikelyText(buf)) {
         sections.push(`--- /dev/null\n+++ b/${rel}\n(binary untracked file omitted, ${buf.length} bytes)`);
         continue;
@@ -240,27 +342,36 @@ function extractGitDiff(opts) {
     return sections.join('\n');
   };
 
-  const GIT_DIFF_SAFE = ['-c', 'core.quotePath=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.noprefix=false'];
+  const GIT_DIFF_SAFE = [
+    '-c',
+    'core.quotePath=false',
+    '-c',
+    'diff.mnemonicPrefix=false',
+    '-c',
+    'diff.noprefix=false',
+    '-c',
+    'core.fsmonitor=false',
+  ];
 
   if (opts.commit) {
-    return runGit([...GIT_DIFF_SAFE, 'show', '--no-ext-diff', '--patch', '--stat', opts.commit]);
+    return runGit([...GIT_DIFF_SAFE, 'show', '--no-ext-diff', '--no-textconv', '--patch', '--stat', opts.commit, '--']);
   }
   if (opts.base) {
     const mergeBase = runGit(['merge-base', opts.base, 'HEAD']).trim();
-    const trackedDiff = runGit([...GIT_DIFF_SAFE, 'diff', '--no-ext-diff', mergeBase, '--']);
+    const trackedDiff = runGit([...GIT_DIFF_SAFE, 'diff', '--no-ext-diff', '--no-textconv', mergeBase, '--']);
     const untracked = collectUntracked();
     return [trackedDiff, untracked].filter(Boolean).join('\n');
   }
   if (opts.uncommitted) {
-    const staged = runGit([...GIT_DIFF_SAFE, 'diff', '--no-ext-diff', '--cached']);
-    const unstaged = runGit([...GIT_DIFF_SAFE, 'diff', '--no-ext-diff']);
+    const staged = runGit([...GIT_DIFF_SAFE, 'diff', '--no-ext-diff', '--no-textconv', '--cached']);
+    const unstaged = runGit([...GIT_DIFF_SAFE, 'diff', '--no-ext-diff', '--no-textconv']);
     const untracked = collectUntracked();
     return [staged, unstaged, untracked].filter(Boolean).join('\n');
   }
   return '';
 }
 
-function buildPayload(opts, customPrompt, diffText) {
+function buildPayload(opts, customPrompt, diffText, maxFileBytes) {
   const parts = [buildPreamble(opts.allowTools)];
 
   if (customPrompt) {
@@ -271,21 +382,38 @@ function buildPayload(opts, customPrompt, diffText) {
 
   for (const filePath of opts.files) {
     const resolved = path.resolve(opts.cwd, filePath);
-    if (!fs.existsSync(resolved)) {
-      fail(`Attached --file not found: ${resolved}`);
-    }
-    const content = fs.readFileSync(resolved, 'utf8');
-    const rel = path.relative(opts.cwd, resolved) || path.basename(resolved);
-    parts.push(`\n## File: ${rel}\n\`\`\`\n${content}\n\`\`\``);
+    const content = readRegularFileBounded(resolved, maxFileBytes, 'Attached --file');
+    const rel = sanitizeHeaderLabel(path.relative(opts.cwd, resolved) || path.basename(resolved));
+    const fence = makeFence(content);
+    parts.push(`\n## File: ${rel}\n${fence}\n${content}\n${fence}`);
   }
 
   if (diffText) {
-    parts.push(`\n## Git Diff\n\`\`\`diff\n${diffText}\n\`\`\``);
+    const fence = makeFence(diffText);
+    parts.push(`\n## Git Diff\n${fence}diff\n${diffText}\n${fence}`);
   }
 
   return parts.join('\n');
 }
 
+function assertNoSymlinkAncestors(targetPath) {
+  const resolved = path.resolve(targetPath);
+  const parsed = path.parse(resolved);
+  const rel = resolved.slice(parsed.root.length);
+  const segments = rel.split(path.sep).filter(Boolean);
+  let cur = parsed.root;
+  for (const seg of segments) {
+    cur = path.join(cur, seg);
+    try {
+      if (fs.lstatSync(cur).isSymbolicLink()) {
+        fail(`Refusing to write --out through symlink: ${cur}`);
+      }
+    } catch (err) {
+      if (err && err.code === 'ENOENT') break;
+      throw err;
+    }
+  }
+}
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
@@ -293,9 +421,19 @@ function main() {
     process.exit(0);
   }
 
-  const presetCfg = PRESETS[opts.preset];
-  if (!presetCfg) {
+  if (!Object.hasOwn(PRESETS, opts.preset)) {
     fail(`Unknown preset "${opts.preset}". Valid presets: ${Object.keys(PRESETS).join(', ')}`);
+  }
+  const presetCfg = PRESETS[opts.preset];
+
+  if (opts.model && !MODEL_ID_RX.test(opts.model)) {
+    fail(`Invalid --model identifier "${opts.model}".`);
+  }
+  if (opts.commit && opts.commit.startsWith('-')) {
+    fail(`Invalid --commit ref "${opts.commit}".`);
+  }
+  if (opts.base && opts.base.startsWith('-')) {
+    fail(`Invalid --base ref "${opts.base}".`);
   }
 
   const provider = presetCfg.provider;
@@ -324,18 +462,25 @@ function main() {
 
   for (const imgPath of opts.images) {
     const resolved = path.resolve(opts.cwd, imgPath);
-    if (!fs.existsSync(resolved)) {
+    let lstat;
+    try {
+      lstat = fs.lstatSync(resolved);
+    } catch {
       fail(`Attached --image not found: ${resolved}`);
     }
+    if (lstat.isSymbolicLink() || !lstat.isFile()) {
+      fail(`Attached --image must be a regular non-symlink file: ${resolved}`);
+    }
   }
+
+  const timeoutSec = opts.timeout ?? (provider === 'claude' ? 90 : 180);
+  const maxBytes = opts.maxBytes ?? (provider === 'claude' ? 16384 : 262144);
+  const maxInputFileBytes = Math.max(maxBytes * 2, 1024 * 1024);
 
   let customPrompt = opts.prompt || '';
   if (opts.promptFile) {
     const resolvedPromptFile = path.resolve(opts.cwd, opts.promptFile);
-    if (!fs.existsSync(resolvedPromptFile)) {
-      fail(`--prompt-file not found: ${resolvedPromptFile}`);
-    }
-    const fileText = fs.readFileSync(resolvedPromptFile, 'utf8');
+    const fileText = readRegularFileBounded(resolvedPromptFile, maxInputFileBytes, '--prompt-file');
     customPrompt = customPrompt ? `${customPrompt}\n\n${fileText}` : fileText;
   }
 
@@ -344,15 +489,12 @@ function main() {
     fail('Nothing to review. Provide --prompt, --prompt-file, --file, --image, or one of --uncommitted / --base / --commit.');
   }
 
-  const timeoutSec = opts.timeout ?? (provider === 'claude' ? 90 : 180);
-  const maxBytes = opts.maxBytes ?? (provider === 'claude' ? 16384 : 262144);
-
-  const diffText = hasGitReviewMode ? extractGitDiff(opts) : '';
+  const diffText = hasGitReviewMode ? extractGitDiff(opts, maxBytes) : '';
   if (hasGitReviewMode && !diffText.trim() && !customPrompt && opts.files.length === 0) {
     fail('Selected git diff is empty.');
   }
 
-  const payload = buildPayload(opts, customPrompt, diffText);
+  const payload = buildPayload(opts, customPrompt, diffText, maxInputFileBytes);
   const payloadBytes = Buffer.byteLength(payload, 'utf8');
   if (payloadBytes > maxBytes) {
     const hint =
@@ -362,56 +504,55 @@ function main() {
     fail(`Payload (${payloadBytes} bytes) exceeds ${provider} limit (${maxBytes} bytes). ${hint}`);
   }
 
-  const tmpOutFile = path.join(
-    os.tmpdir(),
-    `kaira-second-opinion-${crypto.randomBytes(6).toString('hex')}.txt`
-  );
-
-  let command = '';
-  let args = [];
   let resolvedModel = model;
-
-  if (provider === 'codex') {
-    command = 'codex';
-    args = [
-      'exec',
-      '--ignore-user-config',
-      '--ephemeral',
-      '--skip-git-repo-check',
-      '-s',
-      'read-only',
-      '-m',
-      model,
-      '-c',
-      `model_reasoning_effort="${effort}"`,
-      '-C',
-      opts.cwd,
-      '-o',
-      tmpOutFile,
-    ];
-    if (opts.allowTools && process.platform === 'win32') {
-      args.push('-c', 'windows.sandbox="elevated"');
-    }
-    for (const imgPath of opts.images) {
-      args.push('-i', path.resolve(opts.cwd, imgPath));
-    }
-    args.push('-');
-  } else {
-    command = 'agy';
+  if (provider === 'claude') {
     resolvedModel = resolveClaudeModelId(model, effort);
-    args = [
-      '--model',
-      resolvedModel,
-      '--sandbox',
-      '--disable-slash-commands',
-      '--print-timeout',
-      `${timeoutSec}s`,
-      '-p',
-      payload,
-    ];
   }
 
+  const buildCommandArgs = (tmpOutFile) => {
+    if (provider === 'codex') {
+      const a = [
+        'exec',
+        '--ignore-user-config',
+        '--ephemeral',
+        '--skip-git-repo-check',
+        '-s',
+        'read-only',
+        '-m',
+        model,
+        '-c',
+        `model_reasoning_effort="${effort}"`,
+        '-C',
+        opts.cwd,
+        '-o',
+        tmpOutFile,
+      ];
+      if (opts.allowTools && process.platform === 'win32') {
+        a.push('-c', 'windows.sandbox="elevated"');
+      }
+      for (const imgPath of opts.images) {
+        a.push('-i', path.resolve(opts.cwd, imgPath));
+      }
+      a.push('-');
+      return { command: 'codex', args: a };
+    }
+    return {
+      command: 'agy',
+      args: [
+        '--model',
+        resolvedModel,
+        '--sandbox',
+        '--disable-slash-commands',
+        '--print-timeout',
+        `${timeoutSec}s`,
+        '-p',
+        payload,
+      ],
+    };
+  };
+
   if (opts.dryRun) {
+    const { command, args } = buildCommandArgs('<tmpOutFile>');
     const plan = {
       provider,
       preset: opts.preset,
@@ -430,6 +571,31 @@ function main() {
     process.exit(0);
   }
 
+  let tmpOutDir = null;
+  let tmpOutFile = null;
+  const cleanupTmp = () => {
+    if (!tmpOutDir) return;
+    const dir = tmpOutDir;
+    tmpOutDir = null;
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    } catch (err) {
+      if (!err || (err.code !== 'EBUSY' && err.code !== 'EPERM' && err.code !== 'ENOENT')) {
+        throw err;
+      }
+    }
+  };
+
+  if (provider === 'codex') {
+    tmpOutDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-so-'));
+    if (process.platform !== 'win32') {
+      fs.chmodSync(tmpOutDir, 0o700);
+    }
+    tmpOutFile = path.join(tmpOutDir, 'out.txt');
+  }
+
+  const { command, args } = buildCommandArgs(tmpOutFile);
+
   process.stderr.write(
     `[second-opinion] provider=${provider} preset=${opts.preset} model=${resolvedModel} effort=${effort} bytes=${payloadBytes}\n`
   );
@@ -437,6 +603,7 @@ function main() {
   try {
     const spawnOpts = {
       cwd: opts.cwd,
+      env: buildSafeSubprocessEnv(),
       encoding: 'utf8',
       timeout: timeoutSec * 1000,
       maxBuffer: 10 * 1024 * 1024,
@@ -449,6 +616,7 @@ function main() {
     const res = spawnSync(command, args, spawnOpts);
 
     if (res.error) {
+      cleanupTmp();
       if (res.error.code === 'ENOENT') {
         fail(`Executable "${command}" not found on PATH.`);
       }
@@ -456,32 +624,32 @@ function main() {
     }
 
     if (res.status !== 0) {
+      cleanupTmp();
       const detail = (res.stderr || res.stdout || '').trim();
       fail(`"${command}" exited with status ${res.status}${detail ? `:\n${detail}` : ''}`, res.status || 1);
     }
 
     let finalText = '';
-    if (provider === 'codex' && fs.existsSync(tmpOutFile)) {
-      finalText = fs.readFileSync(tmpOutFile, 'utf8').trim();
+    if (provider === 'codex' && tmpOutFile && fs.existsSync(tmpOutFile)) {
+      const lstat = fs.lstatSync(tmpOutFile);
+      if (!lstat.isSymbolicLink() && lstat.isFile()) {
+        finalText = fs.readFileSync(tmpOutFile, 'utf8').trim();
+      }
     }
     if (!finalText) {
       finalText = (res.stdout || '').trim();
     }
 
     if (opts.out) {
-      fs.mkdirSync(path.dirname(opts.out), { recursive: true });
-      fs.writeFileSync(opts.out, `${finalText}\n`, 'utf8');
+      const outPath = path.resolve(process.cwd(), opts.out);
+      assertNoSymlinkAncestors(outPath);
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.writeFileSync(outPath, `${finalText}\n`, 'utf8');
     }
 
     process.stdout.write(`${finalText}\n`);
   } finally {
-    if (fs.existsSync(tmpOutFile)) {
-      try {
-        fs.unlinkSync(tmpOutFile);
-      } catch {
-        // Ignore temp cleanup race on Windows.
-      }
-    }
+    cleanupTmp();
   }
 }
 

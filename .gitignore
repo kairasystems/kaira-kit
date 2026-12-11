@@ -1,5 +1,10 @@
 node_modules/
 .plans/
+.agent-memory/
+.env
+.env.*
+*.pem
+*.key
 *.log
 .DS_Store
 Thumbs.db

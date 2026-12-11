@@ -1,15 +1,7 @@
 #!/usr/bin/env node
-/**
- * Antigravity PreToolUse guard for `run_command`.
- *
- * Uses a zero-dependency quote-aware shell segmenter, recursive wrapper unwrapper
- * (sh/bash/zsh/cmd/powershell/pwsh/subshells), and structured `argv` evaluators
- * rather than brittle flat regexes, closing quoting, argument-order, env-prefix,
- * and wrapper bypasses while avoiding false positives on quoted strings (e.g. commit messages).
- *
- * Fail-open on empty/malformed stdin so it never bricks the user's environment.
- */
 import fs from 'node:fs';
+
+const MAX_STDIN_BYTES = 256 * 1024;
 
 const WRAPPER_PREFIXES = new Set([
   'sudo',
@@ -22,6 +14,11 @@ const WRAPPER_PREFIXES = new Set([
   '&',
 ]);
 
+const SUDO_VALUE_FLAGS = new Set(['-u', '-g', '-p', '-C', '-T', '-h', '-r', '-t', '-U']);
+const ENV_VALUE_FLAGS = new Set(['-u', '-C', '--unset', '--chdir']);
+const NICE_VALUE_FLAGS = new Set(['-n', '--adjustment']);
+const EXEC_VALUE_FLAGS = new Set(['-a']);
+
 const PROTECTED_BRANCHES = new Set(['main', 'master', 'prod', 'production']);
 
 const SHELL_EXECUTABLES = new Set([
@@ -31,6 +28,7 @@ const SHELL_EXECUTABLES = new Set([
   'dash',
   'ksh',
   'fish',
+  'eval',
   'pwsh',
   'powershell',
   'iex',
@@ -46,35 +44,168 @@ const DOWNLOAD_EXECUTABLES = new Set([
   'invoke-webrequest',
 ]);
 
+const PS_COMMON_VALUE_FLAGS = new Set([
+  '-ea', '-erroraction',
+  '-wa', '-warningaction',
+  '-infa', '-informationaction',
+  '-ov', '-outvariable',
+  '-ev', '-errorvariable',
+  '-pv', '-pipelinevariable',
+  '-ob', '-outbuffer',
+]);
+
+const PS_COMMON_SWITCH_FLAGS = new Set([
+  '-vb', '-verbose',
+  '-db', '-debug',
+  '-wi', '-whatif',
+  '-cf', '-confirm',
+]);
+
 function baseExe(token) {
   if (!token) return '';
   const cleaned = token.replace(/^.*[\\/]/, '').toLowerCase();
   return cleaned.replace(/\.(?:exe|cmd|bat)$/i, '');
 }
 
-/**
- * Splits a shell command string on unquoted statement separators (;, &&, ||, &, newline)
- * while keeping pipeline stages (`|`) grouped for each statement.
- */
-function splitStatements(cmd) {
-  const statements = [];
+function isWinDriveSuffix(str) {
+  if (str.length < 2 || str[str.length - 1] !== ':') return false;
+  const code = str.charCodeAt(str.length - 2);
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isShortFlagWithChar(tok, targetLower) {
+  if (!tok || tok.length < 2 || tok[0] !== '-' || tok[1] === '-') return false;
+  let found = false;
+  for (let i = 1; i < tok.length; i++) {
+    const code = tok.charCodeAt(i);
+    const isUpper = code >= 65 && code <= 90;
+    const isLower = code >= 97 && code <= 122;
+    if (!isUpper && !isLower) return false;
+    if ((isUpper ? String.fromCharCode(code + 32) : tok[i]) === targetLower) {
+      found = true;
+    }
+  }
+  return found;
+}
+
+function findMatchedDelimiters(str) {
+  const matched = new Uint8Array(str.length);
+  const stack = [];
+  let rootSingle = false;
+  let rootDouble = false;
+
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    const escaped = i > 0 && str[i - 1] === '\\';
+    const top = stack[stack.length - 1];
+
+    if (top) {
+      if (ch === "'" && !top.inDouble) {
+        top.inSingle = !top.inSingle;
+        continue;
+      }
+      if (ch === '"' && !top.inSingle && !escaped) {
+        top.inDouble = !top.inDouble;
+        continue;
+      }
+      if (top.inSingle) continue;
+
+      if (ch === '$' && str[i + 1] === '(' && !escaped) {
+        stack.push({ openIdx: i + 1, closeCh: ')', inSingle: false, inDouble: false });
+        i++;
+        continue;
+      }
+      if (!top.inDouble && !escaped && (ch === '(' || ch === '{')) {
+        stack.push({ openIdx: i, closeCh: ch === '(' ? ')' : '}', inSingle: false, inDouble: false });
+        continue;
+      }
+      if (!top.inDouble && !escaped && ch === top.closeCh) {
+        const popped = stack.pop();
+        matched[popped.openIdx] = 1;
+        matched[i] = 1;
+      }
+      continue;
+    }
+
+    if (ch === "'" && !rootDouble) {
+      rootSingle = !rootSingle;
+      continue;
+    }
+    if (ch === '"' && !rootSingle && !escaped) {
+      rootDouble = !rootDouble;
+      continue;
+    }
+    if (rootSingle) continue;
+
+    if (ch === '$' && str[i + 1] === '(' && !escaped) {
+      stack.push({ openIdx: i + 1, closeCh: ')', inSingle: false, inDouble: false });
+      i++;
+      continue;
+    }
+    if (!rootDouble && !escaped && (ch === '(' || ch === '{')) {
+      stack.push({ openIdx: i, closeCh: ch === '(' ? ')' : '}', inSingle: false, inDouble: false });
+    }
+  }
+  return matched;
+}
+
+function splitTopLevel(str, mode) {
+  const parts = [];
+  const matched = findMatchedDelimiters(str);
   let cur = '';
   let inSingle = false;
+  let inAnsiSingle = false;
   let inDouble = false;
   let escaped = false;
+  let ansiEscaped = false;
+  let parenDepth = 0;
+  let braceDepth = 0;
 
-  for (let i = 0; i < cmd.length; i++) {
-    const ch = cmd[i];
-    const next = cmd[i + 1] ?? '';
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    const next = str[i + 1] ?? '';
 
+    if (ansiEscaped) {
+      cur += ch;
+      ansiEscaped = false;
+      continue;
+    }
+    if (inAnsiSingle) {
+      if (ch === '\\') {
+        ansiEscaped = true;
+        cur += ch;
+        continue;
+      }
+      if (ch === "'") inAnsiSingle = false;
+      cur += ch;
+      continue;
+    }
     if (escaped) {
       cur += ch;
       escaped = false;
       continue;
     }
-    if (ch === '\\' && !inSingle && !inDouble) {
-      // Preserve Windows drive paths like C:\ while escaping spaces/quotes
-      if (next === ' ' || next === '"' || next === "'" || next === ';' || next === '|') {
+    if (inDouble) {
+      if (ch === '\\' && i + 1 < str.length && (next === '"' || next === '\\') && !(next === '"' && isWinDriveSuffix(cur))) {
+        cur += ch + str[++i];
+        continue;
+      }
+      if (ch === '`' && i + 1 < str.length && (next === '"' || next === '`' || next === "'")) {
+        cur += ch + str[++i];
+        continue;
+      }
+      if (ch === '"') inDouble = false;
+      cur += ch;
+      continue;
+    }
+    if (!inSingle && ch === '$' && next === "'") {
+      inAnsiSingle = true;
+      cur += "$'";
+      i++;
+      continue;
+    }
+    if (ch === '\\' && !inSingle) {
+      if (next === ' ' || next === '"' || next === "'" || next === ';' || next === '|' || next === '(' || next === '{' || next === '&' || next === '\\' || next === '$') {
         escaped = true;
         cur += ch;
         continue;
@@ -93,87 +224,138 @@ function splitStatements(cmd) {
       continue;
     }
 
-    if (!inSingle && !inDouble) {
-      if (ch === ';' || ch === '\n' || ch === '\r') {
-        if (cur.trim()) statements.push(cur.trim());
-        cur = '';
+    if (!inSingle) {
+      if (ch === '(' && matched[i]) {
+        parenDepth++;
+        cur += ch;
         continue;
       }
-      if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) {
-        if (cur.trim()) statements.push(cur.trim());
-        cur = '';
-        i++;
+      if (ch === ')' && matched[i] && parenDepth > 0) {
+        parenDepth--;
+        cur += ch;
         continue;
       }
-      const prev = i > 0 ? cmd[i - 1] : '';
-      if (ch === '&' && next !== '&' && next !== '>' && prev !== '>' && cur.trim() !== '') {
-        statements.push(cur.trim());
-        cur = '';
+      if (ch === '{' && matched[i]) {
+        braceDepth++;
+        cur += ch;
         continue;
+      }
+      if (ch === '}' && matched[i] && braceDepth > 0) {
+        braceDepth--;
+        cur += ch;
+        continue;
+      }
+
+      if (parenDepth === 0 && braceDepth === 0) {
+        if (mode === 'statements') {
+          if (ch === ';' || ch === '\n' || ch === '\r') {
+            if (cur.trim()) parts.push(cur.trim());
+            cur = '';
+            continue;
+          }
+          if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) {
+            if (cur.trim()) parts.push(cur.trim());
+            cur = '';
+            i++;
+            continue;
+          }
+          const prev = i > 0 ? str[i - 1] : '';
+          const trimmedCur = cur.trimEnd();
+          if (ch === '&' && next !== '&' && next !== '>' && prev !== '>' && !trimmedCur.endsWith('|') && trimmedCur !== '') {
+            parts.push(cur.trim());
+            cur = '';
+            continue;
+          }
+        } else if (mode === 'pipeline' && ch === '|') {
+          if (cur.trim()) parts.push(cur.trim());
+          cur = '';
+          if (next === '&') i++;
+          continue;
+        }
       }
     }
     cur += ch;
   }
-  if (cur.trim()) statements.push(cur.trim());
-  return statements;
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
 }
 
-/**
- * Splits a single statement into pipeline stages on unquoted single `|`.
- */
-function splitPipeline(stmt) {
-  const stages = [];
-  let cur = '';
-  let inSingle = false;
-  let inDouble = false;
+const splitStatements = (cmd) => splitTopLevel(cmd, 'statements');
+const splitPipeline = (stmt) => splitTopLevel(stmt, 'pipeline');
 
-  for (let i = 0; i < stmt.length; i++) {
-    const ch = stmt[i];
-    if (ch === '\\' && inDouble && i + 1 < stmt.length && !(stmt[i + 1] === '"' && /[A-Za-z]:$/.test(cur))) {
-      cur += ch + stmt[++i];
-      continue;
-    }
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-      cur += ch;
-      continue;
-    }
-    if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-      cur += ch;
-      continue;
-    }
-    if (!inSingle && !inDouble && ch === '|') {
-      if (cur.trim()) stages.push(cur.trim());
-      cur = '';
-      continue;
-    }
-    cur += ch;
-  }
-  if (cur.trim()) stages.push(cur.trim());
-  return stages;
-}
-
-/**
- * Quote-aware argv tokenizer supporting single/double quotes and concatenated
- * quote fragments (e.g. `r'm' "-rf" "/"` -> `['rm', '-rf', '/']`).
- */
 function tokenizeArgv(stage) {
   const tokens = [];
   let cur = '';
   let hasToken = false;
   let inSingle = false;
+  let inAnsiSingle = false;
   let inDouble = false;
+  let ansiEscaped = false;
 
   for (let i = 0; i < stage.length; i++) {
     const ch = stage[i];
-    const isWinDriveTrailingSlash = ch === '\\' && stage[i + 1] === '"' && /[A-Za-z]:$/.test(cur);
+    const next = stage[i + 1] ?? '';
+
+    if (ansiEscaped) {
+      cur += ch;
+      hasToken = true;
+      ansiEscaped = false;
+      continue;
+    }
+    if (inAnsiSingle) {
+      if (ch === '\\') {
+        ansiEscaped = true;
+        hasToken = true;
+        continue;
+      }
+      if (ch === "'") {
+        inAnsiSingle = false;
+        continue;
+      }
+      cur += ch;
+      hasToken = true;
+      continue;
+    }
     if (
       inDouble &&
       ch === '\\' &&
-      !isWinDriveTrailingSlash &&
+      !(next === '"' && isWinDriveSuffix(cur)) &&
       i + 1 < stage.length &&
-      (stage[i + 1] === '"' || stage[i + 1] === '\\')
+      (next === '"' || next === '\\')
+    ) {
+      cur += stage[++i];
+      hasToken = true;
+      continue;
+    }
+    if (
+      inDouble &&
+      ch === '`' &&
+      i + 1 < stage.length &&
+      (next === '"' || next === '`' || next === "'")
+    ) {
+      cur += stage[++i];
+      hasToken = true;
+      continue;
+    }
+    if (!inSingle && !inDouble && ch === '$' && next === "'") {
+      inAnsiSingle = true;
+      hasToken = true;
+      i++;
+      continue;
+    }
+    if (!inSingle && !inDouble && ch === '^' && i + 1 < stage.length && !/\s/.test(next)) {
+      cur += stage[++i];
+      hasToken = true;
+      continue;
+    }
+    if (
+      !inSingle &&
+      !inDouble &&
+      ch === '\\' &&
+      i + 1 < stage.length &&
+      !/\s/.test(next) &&
+      !((cur === '' || cur.endsWith('=')) && next === '\\') &&
+      !/(?:^|=)(?:[A-Za-z]:|\.\.?\\|\\\\)/.test(cur + ch)
     ) {
       cur += stage[++i];
       hasToken = true;
@@ -204,25 +386,36 @@ function tokenizeArgv(stage) {
   return tokens;
 }
 
-/**
- * Strips leading env assignments (`KEY=VAL`) and transparent wrappers (`sudo`, `env`, `command`, etc.).
- */
 function unwrapPrefixes(argv) {
+  const work = argv.slice();
   let i = 0;
-  while (i < argv.length) {
-    const tok = argv[i];
+  while (i < work.length) {
+    const tok = work[i];
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
       i++;
       continue;
     }
+    if (tok.startsWith('&') && tok.length > 1) {
+      work[i] = tok.slice(1);
+      continue;
+    }
     const exe = baseExe(tok);
     if (WRAPPER_PREFIXES.has(exe)) {
+      if (exe === 'env' && work.slice(i + 1).some((a) => a === '-S' || a === '--split-string' || a.startsWith('--split-string='))) {
+        break;
+      }
       i++;
-      // Skip wrapper flags like `sudo -u root`, `env -i`, `nice -n 10`
-      while (i < argv.length && argv[i].startsWith('-')) {
-        const flag = argv[i];
+      while (i < work.length && work[i].startsWith('-')) {
+        const flag = work[i];
         i++;
-        if ((exe === 'sudo' && (flag === '-u' || flag === '-g')) || (exe === 'nice' && flag === '-n')) {
+        if (flag === '--') break;
+        if (flag.includes('=')) continue;
+        if (
+          (exe === 'sudo' && SUDO_VALUE_FLAGS.has(flag)) ||
+          (exe === 'env' && ENV_VALUE_FLAGS.has(flag)) ||
+          (exe === 'nice' && NICE_VALUE_FLAGS.has(flag)) ||
+          (exe === 'exec' && EXEC_VALUE_FLAGS.has(flag))
+        ) {
           i++;
         }
       }
@@ -230,30 +423,114 @@ function unwrapPrefixes(argv) {
     }
     break;
   }
-  return argv.slice(i);
+  return work.slice(i);
 }
 
-/**
- * Extracts nested command strings from shell wrappers (`sh -c`, `cmd /c`, `powershell -Command`),
- * command substitutions `$(...)`, and backticks `` `...` ``.
- */
+function extractGroupings(raw) {
+  const topLevel = [];
+  const allClosed = [];
+  const stack = [];
+  let rootSingle = false;
+  let rootDouble = false;
+
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    const escaped = i > 0 && raw[i - 1] === '\\';
+    const top = stack[stack.length - 1];
+
+    if (top) {
+      if (ch === "'" && !top.inDouble) {
+        top.inSingle = !top.inSingle;
+        continue;
+      }
+      if (ch === '"' && !top.inSingle && !escaped) {
+        top.inDouble = !top.inDouble;
+        continue;
+      }
+      if (top.inSingle) continue;
+
+      if (ch === '$' && raw[i + 1] === '(' && !escaped) {
+        stack.push({ closeCh: ')', contentStart: i + 2, inSingle: false, inDouble: false });
+        i++;
+        continue;
+      }
+      if (!top.inDouble && !escaped && (ch === '(' || ch === '{')) {
+        stack.push({ closeCh: ch === '(' ? ')' : '}', contentStart: i + 1, inSingle: false, inDouble: false });
+        continue;
+      }
+      if (!top.inDouble && !escaped && ch === top.closeCh) {
+        const popped = stack.pop();
+        const inner = raw.slice(popped.contentStart, i).trim();
+        if (inner) {
+          allClosed.push(inner);
+          if (stack.length === 0) topLevel.push(inner);
+        }
+      }
+      continue;
+    }
+
+    if (ch === "'" && !rootDouble) {
+      rootSingle = !rootSingle;
+      continue;
+    }
+    if (ch === '"' && !rootSingle && !escaped) {
+      rootDouble = !rootDouble;
+      continue;
+    }
+    if (rootSingle) continue;
+
+    if (ch === '$' && raw[i + 1] === '(' && !escaped) {
+      stack.push({ closeCh: ')', contentStart: i + 2, inSingle: false, inDouble: false });
+      i++;
+      continue;
+    }
+    if (!rootDouble && !escaped && (ch === '(' || ch === '{')) {
+      stack.push({ closeCh: ch === '(' ? ')' : '}', contentStart: i + 1, inSingle: false, inDouble: false });
+    }
+  }
+
+  return stack.length === 0 ? topLevel : allClosed;
+}
+
 function extractNestedCommands(raw, argv) {
   const nested = [];
 
-  // 1. Shell wrapper invocations
   if (argv.length >= 2) {
     const exe = baseExe(argv[0]);
-    if (exe === 'sh' || exe === 'bash' || exe === 'zsh' || exe === 'dash' || exe === 'ksh') {
-      for (let i = 1; i < argv.length - 1; i++) {
-        if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(argv[i])) {
-          nested.push(argv[i + 1]);
+    if (exe === 'env') {
+      for (let i = 1; i < argv.length; i++) {
+        const tok = argv[i];
+        if (tok === '--') break;
+        if ((tok === '-S' || tok === '--split-string') && i + 1 < argv.length) {
+          nested.push(argv.slice(i + 1).join(' '));
+          break;
+        }
+        if (tok.startsWith('--split-string=')) {
+          const rest = [tok.slice('--split-string='.length), ...argv.slice(i + 1)].join(' ').trim();
+          if (rest) nested.push(rest);
           break;
         }
       }
-    } else if (exe === 'cmd') {
+    } else if (exe === 'sh' || exe === 'bash' || exe === 'zsh' || exe === 'dash' || exe === 'ksh' || exe === 'fish') {
       for (let i = 1; i < argv.length - 1; i++) {
-        if (/^\/[ck]$/i.test(argv[i])) {
+        if (isShortFlagWithChar(argv[i], 'c')) {
+          const targetIdx = argv[i + 1] === '--' && i + 2 < argv.length ? i + 2 : i + 1;
+          nested.push(argv[targetIdx]);
+          break;
+        }
+      }
+    } else if (exe === 'eval') {
+      const rest = argv[1] === '--' ? argv.slice(2) : argv.slice(1);
+      if (rest.length > 0) nested.push(rest.join(' '));
+    } else if (exe === 'cmd') {
+      for (let i = 1; i < argv.length; i++) {
+        if (/^\/[ck]$/i.test(argv[i]) && i + 1 < argv.length) {
           nested.push(argv.slice(i + 1).join(' '));
+          break;
+        }
+        const attached = /^\/[ck](.+)$/i.exec(argv[i]);
+        if (attached) {
+          nested.push([attached[1], ...argv.slice(i + 1)].join(' '));
           break;
         }
       }
@@ -265,15 +542,14 @@ function extractNestedCommands(raw, argv) {
           matchedExplicit = true;
           break;
         }
-        if (/^-e(?:c|nc(?:odedcommand|oded|ode|od|o)?)?$/i.test(argv[i])) {
-          try {
-            const decoded = Buffer.from(argv[i + 1], 'base64')
+        if (/^-e(?:c|n(?:c(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?)?)?)?)?)?)?)?$/i.test(argv[i])) {
+          const b64 = argv[i + 1];
+          if (/^[A-Za-z0-9+/]+=*$/.test(b64)) {
+            const decoded = Buffer.from(b64, 'base64')
               .toString('utf16le')
               .replace(/\0/g, '')
               .trim();
             if (decoded) nested.push(decoded);
-          } catch {
-            // Ignore malformed base64
           }
           matchedExplicit = true;
           break;
@@ -288,7 +564,11 @@ function extractNestedCommands(raw, argv) {
             isFileMode = true;
             break;
           }
-          if (/^-(?:ep|executionpolicy|w|windowstyle|of|outputformat|if|inputformat|configurationname)$/i.test(tok)) {
+          if (
+            /^-(?:ep|ex|exe|exec|executionpolicy|w|windowstyle|of|outputformat|if|inputformat|configurationname|wd|workingdirectory)$/i.test(
+              tok
+            )
+          ) {
             i++;
             continue;
           }
@@ -303,95 +583,80 @@ function extractNestedCommands(raw, argv) {
         }
       }
     } else if (exe === 'iex' || exe === 'invoke-expression') {
-      const iexArgs = argv.slice(1).filter((a) => !/^-(?:c|command)$/i.test(a));
+      const iexArgs = [];
+      for (let i = 1; i < argv.length; i++) {
+        const a = argv[i];
+        const lower = a.toLowerCase();
+        if (/^-(?:c|co|com|comm|comma|comman|command)$/i.test(a)) continue;
+        if (PS_COMMON_SWITCH_FLAGS.has(lower)) continue;
+        if (PS_COMMON_VALUE_FLAGS.has(lower)) {
+          i++;
+          continue;
+        }
+        if (a.includes(':') && PS_COMMON_VALUE_FLAGS.has(lower.split(':')[0])) continue;
+        iexArgs.push(a);
+      }
       if (iexArgs.length > 0) {
         nested.push(iexArgs.join(' '));
       }
     }
   }
 
-  // 2. Command substitutions $(...), unquoted subshells (...), and script blocks {...}
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
-    if (ch === "'" && !inDouble && (i === 0 || raw[i - 1] !== '\\')) {
-      inSingle = !inSingle;
-      continue;
-    }
-    if (ch === '"' && !inSingle && (i === 0 || raw[i - 1] !== '\\')) {
-      inDouble = !inDouble;
-      continue;
-    }
-    if (!inSingle && ch === '$' && raw[i + 1] === '(') {
-      let depth = 1;
-      let j = i + 2;
-      while (j < raw.length && depth > 0) {
-        if (raw[j] === '(') depth++;
-        else if (raw[j] === ')') depth--;
-        j++;
-      }
-      if (depth === 0) {
-        const inner = raw.slice(i + 2, j - 1).trim();
-        if (inner) nested.push(inner);
-        i = j - 1;
-      }
-      continue;
-    }
-    if (!inSingle && !inDouble && (ch === '(' || ch === '{')) {
-      const closeCh = ch === '(' ? ')' : '}';
-      let depth = 1;
-      let j = i + 1;
-      let subSingle = false;
-      let subDouble = false;
-      while (j < raw.length && depth > 0) {
-        const c = raw[j];
-        if (c === "'" && !subDouble && raw[j - 1] !== '\\') subSingle = !subSingle;
-        else if (c === '"' && !subSingle && raw[j - 1] !== '\\') subDouble = !subDouble;
-        else if (!subSingle && !subDouble) {
-          if (c === ch) depth++;
-          else if (c === closeCh) depth--;
-        }
-        j++;
-      }
-      if (depth === 0) {
-        const inner = raw.slice(i + 1, j - 1).trim();
-        if (inner) nested.push(inner);
-        i = j - 1;
-      }
-    }
+  for (const grp of extractGroupings(raw)) {
+    nested.push(grp);
   }
 
-  // 3. Backtick substitutions `...`
-  const backtickRe = /`([^`]+)`/g;
-  let m;
-  while ((m = backtickRe.exec(raw))) {
-    if (m[1].trim()) nested.push(m[1].trim());
+  let btInSingle = false;
+  let btInDouble = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === "'" && !btInDouble) {
+      btInSingle = !btInSingle;
+      continue;
+    }
+    if (ch === '"' && !btInSingle && (i === 0 || raw[i - 1] !== '\\')) {
+      btInDouble = !btInDouble;
+      continue;
+    }
+    if (!btInSingle && ch === '`') {
+      const end = raw.indexOf('`', i + 1);
+      if (end === -1) break;
+      const inner = raw.slice(i + 1, end).trim();
+      if (inner) nested.push(inner);
+      i = end;
+    }
   }
 
   return nested;
 }
 
 function isDestructivePosixTarget(arg) {
-  const norm = arg.trim();
+  let norm = arg.trim().replace(/\/+/g, '/');
   if (!norm) return false;
+  if (norm === '/.' || norm === '/..' || /^\/\.\.(?:\/\*?)?$/.test(norm)) return true;
+  if (norm.startsWith('/./')) {
+    norm = '/' + norm.slice(3).replace(/^(?:\.\/)+/, '');
+  }
+  if (norm.endsWith('/.')) norm = norm.slice(0, -1) || '/';
   if (norm === '/' || norm === '/*' || norm === '~' || norm === '~/' || norm === '~/*') return true;
   if (norm === '$HOME' || norm === '$HOME/' || norm === '$HOME/*' || norm === '${HOME}' || norm === '${HOME}/*') {
     return true;
   }
-  if (norm === '*' || norm === '..' || norm === '../' || norm === '../*') return true;
+  if (norm === '*' || norm === '..' || norm === '../' || norm === '../*' || /^(?:\.\.\/)+\.\.(?:\/\*?)?$/.test(norm)) {
+    return true;
+  }
   return false;
 }
 
 function isDestructiveWindowsTarget(arg) {
-  const norm = arg.trim().replace(/\//g, '\\');
+  const norm = arg.trim().replace(/\//g, '\\').replace(/\\+/g, '\\');
   if (!norm) return false;
-  if (/^[A-Za-z]:\\?$/.test(norm)) return true;
+  if (/^[A-Za-z]:\\?\*?$/.test(norm)) return true;
   if (/^[A-Za-z]:\\windows(?:\\.*)?$/i.test(norm)) return true;
-  if (/^[A-Za-z]:\\users\\?$/i.test(norm)) return true;
-  if (/^[A-Za-z]:\\users\\[^\\]+(?:\\|\*)?$/i.test(norm)) return true;
-  if (/^(?:\$env:USERPROFILE|%USERPROFILE%)(?:\\|\*)?$/i.test(norm)) return true;
-  if (/^(?:\$HOME|~)(?:\\|\*)?$/i.test(norm)) return true;
+  if (/^[A-Za-z]:\\users\\?\*?$/i.test(norm)) return true;
+  if (/^[A-Za-z]:\\users\\[^\\]+(?:\\\*?|\\|\*)?$/i.test(norm)) return true;
+  if (/^(?:\$env:USERPROFILE|%USERPROFILE%)(?:\\\*?|\\|\*)?$/i.test(norm)) return true;
+  if (/^(?:\$HOME|~)(?:\\\*?|\\|\*)?$/i.test(norm)) return true;
   return false;
 }
 
@@ -408,7 +673,6 @@ function evaluateStage(stageRaw, argv) {
   const exe = baseExe(argv[0]);
   const args = argv.slice(1);
 
-  // Rule 1: root-rm (POSIX destructive recursive/forced rm & PowerShell rm alias)
   if (exe === 'rm') {
     let hasRF = false;
     const targets = [];
@@ -446,18 +710,22 @@ function evaluateStage(stageRaw, argv) {
     }
   }
 
-  // Rule 2: win-root-delete (Windows destructive drive-root / Windows / Users deletion)
   if (exe === 'remove-item' || exe === 'ri' || exe === 'del' || exe === 'rd' || exe === 'rmdir' || exe === 'erase') {
     let hasRF = false;
     const targets = [];
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      if (/^(?:-r(?:ec(?:urse)?)?|-fo(?:rce)?|\/s|\/q)$/i.test(a)) {
+      if (/^(?:-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?|-f(?:o(?:r(?:c(?:e)?)?)?)?|\/s|\/q|\/s\/q|\/q\/s)$/i.test(a)) {
         hasRF = true;
         continue;
       }
       if (/^-(?:path|literalpath)$/i.test(a) && i + 1 < args.length) {
         targets.push(args[++i]);
+        continue;
+      }
+      const colonPath = /^-(?:path|literalpath):(.+)$/i.exec(a);
+      if (colonPath) {
+        targets.push(colonPath[1]);
         continue;
       }
       if (a.startsWith('-') || /^\/[a-z]$/i.test(a)) continue;
@@ -471,13 +739,22 @@ function evaluateStage(stageRaw, argv) {
     }
   }
 
-  // Rule 3 & 4: git push force-to-protected & --mirror
   if (exe === 'git') {
-    // Skip global git flags before subcommand (e.g. `git -C repo push ...`)
     let subIdx = 0;
     while (subIdx < args.length && args[subIdx].startsWith('-')) {
       const f = args[subIdx++];
-      if (f === '-C' || f === '-c' || f === '--git-dir' || f === '--work-tree') subIdx++;
+      if (f.includes('=')) continue;
+      if (
+        f === '-C' ||
+        f === '-c' ||
+        f === '--git-dir' ||
+        f === '--work-tree' ||
+        f === '--namespace' ||
+        f === '--super-prefix' ||
+        f === '--config-env'
+      ) {
+        subIdx++;
+      }
     }
     if (args[subIdx] === 'push') {
       const pushArgs = args.slice(subIdx + 1);
@@ -488,25 +765,51 @@ function evaluateStage(stageRaw, argv) {
         };
       }
       const hasForceFlag = pushArgs.some(
-        (a) => a === '--force' || a === '-f' || a === '--force-if-includes' || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a)
+        (a) => a === '--force' || a === '-f' || a === '--force-if-includes' || isShortFlagWithChar(a, 'f')
       );
-      const hasPlusRefspecProtected = pushArgs.some((a) => a.startsWith('+') && isProtectedBranchRef(a));
-      const targetsProtected = pushArgs.some((a) => !a.startsWith('-') && isProtectedBranchRef(a));
-      if ((hasForceFlag && targetsProtected) || hasPlusRefspecProtected) {
+      const hasDeleteFlag = pushArgs.some((a) => a === '--delete' || a === '-d');
+      const hasAllOrBranches = pushArgs.some((a) => a === '--all' || a === '--branches');
+
+      const pushPositionals = [];
+      let endPushFlags = false;
+      for (let i = 0; i < pushArgs.length; i++) {
+        const a = pushArgs[i];
+        if (!endPushFlags && a === '--') {
+          endPushFlags = true;
+          continue;
+        }
+        if (!endPushFlags && a.startsWith('-')) {
+          if (a === '-o' || a === '--push-option' || a === '--repo' || a === '--receive-pack' || a === '--exec') {
+            i++;
+          }
+          continue;
+        }
+        pushPositionals.push(a);
+      }
+
+      const refspecs = pushPositionals.length >= 2 ? pushPositionals.slice(1) : pushPositionals;
+      const hasPlusRefspecProtected = refspecs.some((a) => a.startsWith('+') && isProtectedBranchRef(a));
+      const hasColonDeleteProtected = refspecs.some((a) => a.startsWith(':') && isProtectedBranchRef(a));
+      const targetsProtected = refspecs.some((a) => isProtectedBranchRef(a));
+      if (
+        ((hasForceFlag || hasDeleteFlag) && targetsProtected) ||
+        (hasForceFlag && hasAllOrBranches) ||
+        hasPlusRefspecProtected ||
+        hasColonDeleteProtected
+      ) {
         return {
           id: 'force-push-protected',
-          why: 'force-pushing to a protected branch (main/master/prod)',
+          why: 'force-pushing or deleting a protected branch (main/master/prod)',
         };
       }
     }
   }
 
-  // Rule 5: disk-wipe
   if (
     /^mkfs(?:\.\w+)?$/.test(exe) ||
     exe === 'diskpart' ||
     (exe === 'format' && args.some((a) => /^[A-Za-z]:$/.test(a))) ||
-    (exe === 'dd' && args.some((a) => /^of=\/dev\//i.test(a)))
+    (exe === 'dd' && args.some((a) => /^(?:of|--output)=(?:\/dev\/|\\\\\.\\physicaldrive)/i.test(a)))
   ) {
     return {
       id: 'disk-wipe',
@@ -514,7 +817,6 @@ function evaluateStage(stageRaw, argv) {
     };
   }
 
-  // Rule 6: destructive SQL (avoid false positives inside `git commit -m` / `echo`)
   if (exe !== 'git' && exe !== 'echo' && exe !== 'write-output') {
     if (/\b(?:DROP\s+(?:DATABASE|SCHEMA|TABLE)|TRUNCATE\s+TABLE)\b/i.test(stageRaw)) {
       return {
@@ -524,7 +826,6 @@ function evaluateStage(stageRaw, argv) {
     }
   }
 
-  // Rule 7: PowerShell `iex (irm ...)` / `Invoke-Expression (Invoke-WebRequest ...)`
   if (
     (exe === 'iex' || exe === 'invoke-expression') &&
     /\b(?:irm|invoke-restmethod|iwr|invoke-webrequest)\b/i.test(stageRaw)
@@ -538,28 +839,53 @@ function evaluateStage(stageRaw, argv) {
   return null;
 }
 
-function evaluateCommand(cmd, depth = 0) {
-  if (!cmd || depth > 4) return null;
+function collectGroupedStageExes(st, depth = 0) {
+  const exes = [baseExe(st.argv[0])];
+  if (depth >= 4 || !/^(?:\$\(|&?\s*[({])/.test(st.raw)) {
+    return exes;
+  }
+  for (const inner of st.nested) {
+    for (const innerStmt of splitStatements(inner)) {
+      for (const innerStage of splitPipeline(innerStmt)) {
+        const innerArgv = unwrapPrefixes(tokenizeArgv(innerStage));
+        const innerNested = extractNestedCommands(innerStage, innerArgv);
+        exes.push(...collectGroupedStageExes({ raw: innerStage, argv: innerArgv, nested: innerNested }, depth + 1));
+      }
+    }
+  }
+  return exes;
+}
 
-  // Fork bomb check on raw command
+function evaluateCommand(cmd, depth = 0) {
+  if (!cmd) return null;
+  if (depth > 4) {
+    return {
+      id: 'nesting-depth-exceeded',
+      why: 'command nesting depth exceeded safe inspection limit',
+    };
+  }
+
   if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;/.test(cmd)) {
     return { id: 'fork-bomb', why: 'shell fork bomb' };
   }
 
   for (const stmt of splitStatements(cmd)) {
     const stages = splitPipeline(stmt);
-    const parsedStages = stages.map((s) => ({
-      raw: s,
-      argv: unwrapPrefixes(tokenizeArgv(s)),
-    }));
+    const parsedStages = stages.map((s) => {
+      const argv = unwrapPrefixes(tokenizeArgv(s));
+      return {
+        raw: s,
+        argv,
+        nested: extractNestedCommands(s, argv),
+      };
+    });
 
-    // Pipeline-level check: download tool piped directly into a shell/evaluator
     let sawDownloader = false;
     for (const st of parsedStages) {
-      const exe = baseExe(st.argv[0]);
-      if (DOWNLOAD_EXECUTABLES.has(exe)) {
+      const stageExes = collectGroupedStageExes(st);
+      if (stageExes.some((e) => DOWNLOAD_EXECUTABLES.has(e))) {
         sawDownloader = true;
-      } else if (sawDownloader && SHELL_EXECUTABLES.has(exe)) {
+      } else if (sawDownloader && stageExes.some((e) => SHELL_EXECUTABLES.has(e))) {
         return {
           id: 'pipe-to-shell',
           why: 'piping unverified remote content directly into a shell',
@@ -567,17 +893,11 @@ function evaluateCommand(cmd, depth = 0) {
       }
     }
 
-    // Per-stage argv & recursive wrapper evaluation
     for (const st of parsedStages) {
       const hit = evaluateStage(st.raw, st.argv);
       if (hit) return hit;
 
-      // Do not recurse into plain quoted messages of `git commit` or `echo`
-      const exe = baseExe(st.argv[0]);
-      if (exe === 'git') continue;
-
-      const nested = extractNestedCommands(st.raw, st.argv);
-      for (const sub of nested) {
+      for (const sub of st.nested) {
         const subHit = evaluateCommand(sub, depth + 1);
         if (subHit) return subHit;
       }
@@ -591,13 +911,47 @@ function allow() {
   process.exit(0);
 }
 
-let raw = '';
+function deny(violation) {
+  process.stdout.write(
+    JSON.stringify({
+      decision: 'deny',
+      reason: `Blocked by kaira-command-guard [${violation.id}]: ${violation.why}. Do not work around this block; ask the user to run it manually if intended.`,
+    }) + '\n'
+  );
+  process.exit(0);
+}
+
+function readBoundedStdin() {
+  const chunks = [];
+  const buf = Buffer.allocUnsafe(64 * 1024);
+  let total = 0;
+  while (true) {
+    const n = fs.readSync(0, buf, 0, buf.length, null);
+    if (n === 0) break;
+    total += n;
+    if (total > MAX_STDIN_BYTES) {
+      return { oversized: true, raw: '' };
+    }
+    chunks.push(Buffer.from(buf.subarray(0, n)));
+  }
+  return { oversized: false, raw: Buffer.concat(chunks, total).toString('utf8') };
+}
+
+let stdinRes;
 try {
-  raw = fs.readFileSync(0, 'utf8');
+  stdinRes = readBoundedStdin();
 } catch {
   allow();
 }
 
+if (stdinRes.oversized) {
+  deny({
+    id: 'oversized-command',
+    why: `command payload exceeds ${MAX_STDIN_BYTES} byte inspection limit`,
+  });
+}
+
+const raw = stdinRes.raw;
 if (!raw || !raw.trim()) {
   allow();
 }
@@ -609,20 +963,28 @@ try {
   allow();
 }
 
-let toolArgs = payload?.toolCall?.args;
-if (typeof toolArgs === 'string') {
-  try {
-    toolArgs = JSON.parse(toolArgs);
-  } catch {
-    toolArgs = null;
+function parseMaybeJsonObj(val) {
+  if (typeof val === 'string') {
+    try {
+      return JSON.parse(val);
+    } catch {
+      return null;
+    }
   }
+  return val && typeof val === 'object' ? val : null;
 }
+
+const toolArgs = parseMaybeJsonObj(payload?.toolCall?.args);
+const preToolArgs = parseMaybeJsonObj(payload?.preToolHookArgs?.toolArgs);
 
 const cmd = String(
   toolArgs?.CommandLine ??
     toolArgs?.command ??
-    payload?.preToolHookArgs?.toolArgs?.CommandLine ??
+    preToolArgs?.CommandLine ??
+    preToolArgs?.command ??
+    payload?.tool_input?.CommandLine ??
     payload?.tool_input?.command ??
+    payload?.CommandLine ??
     payload?.command ??
     ''
 ).trim();
@@ -633,13 +995,7 @@ if (!cmd) {
 
 const violation = evaluateCommand(cmd);
 if (violation) {
-  process.stdout.write(
-    JSON.stringify({
-      decision: 'deny',
-      reason: `Blocked by kaira-command-guard [${violation.id}]: ${violation.why}. Do not work around this block; ask the user to run it manually if intended.`,
-    }) + '\n'
-  );
-  process.exit(0);
+  deny(violation);
 }
 
 allow();
