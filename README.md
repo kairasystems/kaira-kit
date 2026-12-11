@@ -102,8 +102,8 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
   - [`cross-family-review`](skills/cross-family-review/SKILL.md) — Read-only second opinions via OpenAI Codex (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna`) and `16 KiB`-capped Claude (`claude-sonnet-5-5`, `claude-opus-5-5`)
   - [`retro-evolve`](skills/retro-evolve/SKILL.md) — Level 2 post-session learning loop (machinery `INV` vs. domain/rules `DOM` audit, `no-prose` & prefix-cache audit, ratcheted checks, 6-month skill filter)
 - **Model-invoked (on demand):**
-  - [`constraints-guard`](skills/constraints-guard/SKILL.md) — `CONSTRAINTS.md` quality bar, `floor-guard.mjs` enforcement, and official-doc verification
-  - [`tdd-seams`](skills/tdd-seams/SKILL.md) — Deep modules + vertical-slice Red-Green TDD at agreed seams
+  - [`constraints-guard`](skills/constraints-guard/SKILL.md) — `CONSTRAINTS.md` quality bar, `floor-guard.mjs` enforcement, quarantine sanitization verification for ingested external suggestions (`v2.1.1`), and official-doc verification
+  - [`tdd-seams`](skills/tdd-seams/SKILL.md) — Deep modules + vertical-slice Red-Green TDD at agreed seams, including deterministic snapshot/replay and Windows/WSL parity before closing simulation gates (`v2.1.1`)
   - [`diagnose-loop`](skills/diagnose-loop/SKILL.md) — 6-phase debugging loop (mandatory failing repro command before theorizing)
   - [`doubt-interrogate`](skills/doubt-interrogate/SKILL.md) — Blind doubt (`CLAIM -> EXTRACT -> DOUBT -> RECONCILE`), executed `interrogate` mode, `decisions`, and `risky-changes`
 
