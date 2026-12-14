@@ -10,7 +10,7 @@ description: "6-phase debugging loop (failing repro before theorizing) for bugs,
 ## The 6 Gated Phases
 
 1. **Phase 1 — Build a tight red loop (MANDATORY GATE):**
-   Construct ONE fast, deterministic, agent-runnable command that goes red on the *exact* user symptom (failing test, curl, CLI fixture, headless browser, trace replay, or `git bisect run`). Run it once and show the red output. If impossible, stop and tell the user what access/artifact is needed.
+   Construct ONE fast, deterministic, agent-runnable command that goes red on the *exact* user symptom (failing test, curl, CLI fixture, headless browser, trace replay, or `git bisect run`). For recursive parser, unpacker, or AST/tree-walker bugs, lock a multi-target fixture covering both sibling and nested targets and assert the complete expected output (not just first-match success). Run it once and show the red output. If impossible, stop and tell the user what access/artifact is needed.
 2. **Phase 2 — Reproduce + Minimise:**
    Shrink inputs, callers, and config one at a time until every remaining element is load-bearing. For flakes, raise the reproduction rate first (stress/loop).
 3. **Phase 3 — Hypothesise:**

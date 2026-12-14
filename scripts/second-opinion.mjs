@@ -7,7 +7,7 @@ import path from 'node:path';
 const PRESETS = {
   diff: { provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium' },
   fast: { provider: 'codex', model: 'gpt-6.2-sol', effort: 'low' },
-  deep: { provider: 'codex', model: 'gpt-6.2-astra', effort: 'high' },
+  deep: { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
   visual: { provider: 'codex', model: 'gpt-6.1-terra', effort: 'medium' },
   triage: { provider: 'codex', model: 'gpt-6-luna', effort: 'low' },
   'claude-fast': { provider: 'claude', model: 'claude-sonnet-5-5', effort: 'medium' },
@@ -126,7 +126,7 @@ function usage() {
 Presets (--preset, default: diff):
   diff         Codex gpt-6.2-sol   @ medium  (everyday diff & code review, 500k ctx)
   fast         Codex gpt-6.2-sol   @ low     (rapid check, 500k ctx)
-  deep         Codex gpt-6.2-astra @ high    (hard bugs & architecture critique)
+  deep         Codex gpt-6.3-astra @ high    (hard bugs & architecture critique)
   visual       Codex gpt-6.1-terra @ medium  (UI / screenshot QA with --image)
   triage       Codex gpt-6-luna    @ low     (cheapest bulk read-only check)
   claude-fast  Claude Sonnet 5.5   @ medium  (surgical 2nd-family check, 16 KiB cap)
@@ -509,6 +509,20 @@ function main() {
     resolvedModel = resolveClaudeModelId(model, effort);
   }
 
+  const inferModelFamily = (id) => {
+    if (/^(gpt-|o[134](?:-|$)|codex)/i.test(id)) return 'openai';
+    if (/^claude-/i.test(id)) return 'anthropic';
+    if (/^gemini-/i.test(id)) return 'google';
+    return 'unknown';
+  };
+  const modelFamily = inferModelFamily(resolvedModel);
+  if (modelFamily === 'google') {
+    fail('Same-family substitution blocked: cross-family review must not run on a Gemini model.');
+  }
+  if ((provider === 'codex' && modelFamily === 'anthropic') || (provider === 'claude' && modelFamily === 'openai')) {
+    fail(`Provider/model family mismatch: provider "${provider}" cannot run "${resolvedModel}" (${modelFamily}).`);
+  }
+
   const buildCommandArgs = (tmpOutFile) => {
     if (provider === 'codex') {
       const a = [
@@ -557,6 +571,7 @@ function main() {
       provider,
       preset: opts.preset,
       model: resolvedModel,
+      modelFamily,
       effort,
       mode: `${provider}-inline-read-only`,
       allowTools: opts.allowTools,
@@ -597,7 +612,7 @@ function main() {
   const { command, args } = buildCommandArgs(tmpOutFile);
 
   process.stderr.write(
-    `[second-opinion] provider=${provider} preset=${opts.preset} model=${resolvedModel} effort=${effort} bytes=${payloadBytes}\n`
+    `[second-opinion] provider=${provider} preset=${opts.preset} model=${resolvedModel} family=${modelFamily} effort=${effort} bytes=${payloadBytes}\n`
   );
 
   try {

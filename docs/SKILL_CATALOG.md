@@ -70,7 +70,7 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
 
 1. Challenge assumptions with `doubt-interrogate` (Mode 2 `interrogate` for executed repros, or Mode 4 `risky-changes` saving 10–20+ cases to `docs/evals/`).
 2. Run `/two-axis-review` (`floor-guard.mjs` + Standards + Spec).
-3. Pull an independent model family (`--preset deep` on Codex `gpt-6.2-astra`, `--preset claude-fast` <= 16 KiB on Claude, or `--preset visual` for UI screenshots).
+3. Pull an independent model family (`--preset deep` on Codex `gpt-6.3-astra`, `--preset claude-fast` <= 16 KiB on Claude, or `--preset visual` for UI screenshots).
 
 ```text
 /cross-family-review Run --preset deep on docs/designs/quota-billing.md and --preset claude-fast on src/billing/charge.ts.

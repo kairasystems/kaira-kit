@@ -1,6 +1,6 @@
 ---
 name: cross-family-review
-description: "Read-only cross-family second-opinion reviews via OpenAI Codex CLI (gpt-6.2-sol/astra, gpt-6.1-terra, gpt-6-luna) or 16 KiB-capped Antigravity Claude."
+description: "Read-only cross-family second-opinion reviews via OpenAI Codex CLI (gpt-6.2-sol, gpt-6.3-astra, gpt-6.1-terra, gpt-6-luna) or 16 KiB-capped Antigravity Claude."
 disable-model-invocation: true
 ---
 
@@ -16,7 +16,7 @@ Always invoke via the deterministic wrapper script (`scripts/second-opinion.mjs`
 |---|---|---|---|---|---|
 | `fast` | OpenAI Codex | `gpt-6.2-sol` | `low` | 500k ctx | Rapid second opinion on small diffs or clear modules |
 | `diff` *(default)* | OpenAI Codex | `gpt-6.2-sol` | `medium` | 500k ctx | Everyday branch/PR diff review (inline single-turn, incl. untracked files) |
-| `deep` | OpenAI Codex | `gpt-6.2-astra` | `high` *(or `--effort medium`)* | 272k ctx | Hard bugs, concurrency, architecture critique, blind doubt |
+| `deep` | OpenAI Codex | `gpt-6.3-astra` | `high` *(or `--effort medium`)* | 272k ctx | Hard bugs, concurrency, architecture critique, blind doubt |
 | `visual` | OpenAI Codex | `gpt-6.1-terra` | `medium` *(or `--effort low`)* | 500k ctx | UI / screenshot / layout QA via `--image <png>` |
 | `triage` | OpenAI Codex | `gpt-6-luna` | `low` | 272k ctx | Ultra-cheap bulk read-only sanity checks |
 | `claude-fast` | Antigravity Claude | `claude-sonnet-5-5-medium` | `medium` | 16 KiB cap | Focused Claude second opinion on critical contracts/diffs |
@@ -35,7 +35,7 @@ Default `<PLUGIN_ROOT>` after `agy plugin install`: `~/.gemini/config/plugins/ka
    ```bash
    node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset fast --uncommitted
    ```
-3. **Deep architecture / blind-doubt critique (`gpt-6.2-astra` @ `medium` or `high`):**
+3. **Deep architecture / blind-doubt critique (`gpt-6.3-astra` @ `medium` or `high`):**
    ```bash
    node "<PLUGIN_ROOT>/scripts/second-opinion.mjs" --preset deep --effort medium --file docs/designs/feature.md --prompt "Adversarial review: find unstated assumptions, failure modes, and simpler designs."
    ```

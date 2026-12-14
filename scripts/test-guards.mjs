@@ -476,7 +476,7 @@ function runSecondOpinion(...args) {
 const presetExpectations = [
   ['diff', 'codex', 'gpt-6.2-sol', 'medium', 'codex'],
   ['fast', 'codex', 'gpt-6.2-sol', 'low', 'codex'],
-  ['deep', 'codex', 'gpt-6.2-astra', 'high', 'codex'],
+  ['deep', 'codex', 'gpt-6.3-astra', 'high', 'codex'],
   ['visual', 'codex', 'gpt-6.1-terra', 'medium', 'codex'],
   ['triage', 'codex', 'gpt-6-luna', 'low', 'codex'],
   ['claude-fast', 'claude', 'claude-sonnet-5-5-medium', 'medium', 'agy'],
@@ -490,6 +490,7 @@ for (const [preset, provider, model, effort, cmd] of presetExpectations) {
   const plan = JSON.parse(res.stdout);
   assert.equal(plan.provider, provider);
   assert.equal(plan.model, model);
+  assert.equal(plan.modelFamily, provider === 'codex' ? 'openai' : 'anthropic');
   assert.equal(plan.effort, effort);
   assert.equal(plan.command, cmd);
   if (provider === 'codex') {
@@ -500,6 +501,18 @@ for (const [preset, provider, model, effort, cmd] of presetExpectations) {
     assert.ok(plan.args.includes('--sandbox'));
     assert.ok(plan.args.includes('--disable-slash-commands'));
   }
+  passed++;
+}
+
+{
+  const sameFamily = runSecondOpinion('--preset', 'diff', '--model', 'gemini-4-neon', '--prompt', 'Sanity check', '--dry-run');
+  assert.notEqual(sameFamily.status, 0, 'Same-family Gemini model override must be rejected');
+  assert.match(sameFamily.stderr, /Same-family substitution blocked/);
+  passed++;
+
+  const mismatch = runSecondOpinion('--preset', 'diff', '--model', 'claude-sonnet-5-5', '--prompt', 'Sanity check', '--dry-run');
+  assert.notEqual(mismatch.status, 0, 'Provider/model family mismatch must be rejected');
+  assert.match(mismatch.stderr, /Provider\/model family mismatch/);
   passed++;
 }
 
