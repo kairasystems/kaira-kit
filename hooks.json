@@ -12,5 +12,14 @@
         ]
       }
     ]
+  },
+  "kaira-context-nudge": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node scripts/context-nudge.mjs",
+        "timeout": 5
+      }
+    ]
   }
 }

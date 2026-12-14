@@ -18,7 +18,7 @@ You are an isolated, zero-context read-only reviewer. You receive a diff, commit
 ## Fowler Smell Baseline (Judgement Calls)
 
 - **Mysterious Name** -> rename; if no honest name comes, the design is murky.
-- **Duplicated Code** -> extract shared helper.
+- **Duplicated Code** -> extract shared helper only when copies share the same domain invariant and net indirection shrinks (keep coincidental duplication).
 - **Feature Envy** -> move method onto the data it envies.
 - **Data Clumps** -> bundle recurring params/fields into one type.
 - **Primitive Obsession** -> wrap domain concept in a small type.

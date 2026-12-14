@@ -5,6 +5,25 @@ All notable changes to `kaira-kit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-15
+
+### Added
+- `references/compaction-protocol.md`: Zero-Loss `/compact` Continuity protocol (when to compact, when not to compact, 6-slot retention anchor schema, `/rewind` drift recovery).
+- `references/boundary-gates.md`, `references/horizon-map-template.md`, `references/domain-modeling-guide.md`: Disclosed reference files isolating narrow domain gates (FFI, schemas, recursive parsers, simulation parity, visual QA, untrusted ingestion) and templates out of core `SKILL.md` files.
+- `scripts/context-nudge.mjs` + `hooks.json` (`PreInvocation`): Zero-model-token debounced context-threshold reminder (`metadata.user_markdown`) with symlink-safe scratch state and post-`/compact` auto-reset.
+- `scripts/test-guards.mjs`: Added `context-nudge.mjs` unit tests and automated skill/agent/hook integrity checks (`< 3072 B` skill cap, valid frontmatter, relative-link resolution, zero stale model IDs or `<PLUGIN_ROOT>` boilerplate).
+
+### Changed
+- `scripts/second-opinion.mjs`: Upgraded `deep` preset to `gpt-6.3-astra` with hardened cross-family invocation and routing/review guards.
+- `rules/AGENTS.md`: Adopted **Human-Near-the-Loop** autonomy inside explicit escalation gates plus ecological compute/subagent model discipline.
+- All 13 `skills/*/SKILL.md`: Refactored into compact, agent-native control flow (~45% smaller total footprint, all `< 3 KB`) with direct relative dispatch links (`../<skill>/SKILL.md`, `../../scripts/...`, `../../references/...`) and `/compact` checkpoints on long workflows.
+- `skills/kaira-router/SKILL.md`: Added ecological primary session tiering (`Light` / `Standard` / `/plan` / `Frontier Deep`), subagent `Model` tiering (`flash_lite`/`flash`/`inherit`/`pro`), and direct target-skill dispatch.
+- `skills/retro-evolve/SKILL.md`: Added **Scope Gate (Anti-Sediment)** separating project-specific checks, disclosed domain gates, and global 1-in-1-out skill edits.
+- `agents/kaira-comment-sicko.md`, `agents/kaira-standards-reviewer.md`, `agents/kaira-spec-reviewer.md`, `agents/kaira-inventive-catalyst.md`: Removed persona noise, resolved `Duplicated Code` conflict with `simplify-work`, and linked `boundary-gates.md`.
+
+### Fixed
+- Eliminated stale `gpt-6.2-astra` references in `doubt-interrogate` and `README.md`, removed duplicated preset tables from `cross-family-review` (`second-opinion.mjs --help` is single source of truth), and synced assertion counts in docs.
+
 ## [2.1.3] - 2026-12-11
 
 ### Added

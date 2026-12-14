@@ -11,6 +11,8 @@ const COMMAND_GUARD = path.join(__dirname, 'command-guard.mjs');
 const FLOOR_GUARD = path.join(__dirname, 'floor-guard.mjs');
 const SECOND_OPINION = path.join(__dirname, 'second-opinion.mjs');
 const MEMORY_AUDIT = path.join(__dirname, 'memory-audit.mjs');
+const CONTEXT_NUDGE = path.join(__dirname, 'context-nudge.mjs');
+const PLUGIN_ROOT = path.resolve(__dirname, '..');
 
 function runCommandGuard(cmdOrRaw, rawMode = false) {
   const input = rawMode
@@ -878,5 +880,180 @@ try {
 } finally {
   fs.rmSync(tmpMem, { recursive: true, force: true });
 }
+
+function runContextNudge(payloadOrRaw, extraEnv = {}, rawMode = false) {
+  const input = rawMode ? payloadOrRaw : JSON.stringify(payloadOrRaw);
+  const res = spawnSync(process.execPath, [CONTEXT_NUDGE], {
+    input,
+    encoding: 'utf8',
+    env: { ...process.env, KAIRA_COMPACT_WARN_KB: '2', KAIRA_COMPACT_HIGH_KB: '6', ...extraEnv },
+  });
+  assert.equal(res.status, 0, `context-nudge must exit 0, got ${res.status}: ${res.stderr}`);
+  return JSON.parse(res.stdout.trim());
+}
+
+const tmpNudge = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-nudge-test-'));
+try {
+  const artDir = path.join(tmpNudge, 'artifacts');
+  fs.mkdirSync(artDir, { recursive: true });
+  const transcript = path.join(tmpNudge, 'transcript.jsonl');
+
+  fs.writeFileSync(transcript, 'x'.repeat(3072));
+  const nonZeroInv = runContextNudge({
+    invocationNum: 1,
+    conversationId: 'conv-1',
+    transcriptPath: transcript,
+    artifactDirectoryPath: artDir,
+  });
+  assert.deepEqual(nonZeroInv, {}, 'invocationNum > 0 must not nudge');
+  passed++;
+
+  fs.writeFileSync(transcript, 'x'.repeat(1024));
+  const belowWarn = runContextNudge({
+    invocationNum: 0,
+    conversationId: 'conv-1',
+    transcriptPath: transcript,
+    artifactDirectoryPath: artDir,
+  });
+  assert.deepEqual(belowWarn, {}, 'Transcript below warn threshold must not nudge');
+  passed++;
+
+  fs.writeFileSync(transcript, 'x'.repeat(3072));
+  const bucket1 = runContextNudge({
+    invocationNum: 0,
+    conversationId: 'conv-1',
+    transcriptPath: transcript,
+    artifactDirectoryPath: artDir,
+  });
+  assert.equal(bucket1.terminationBehavior, '');
+  assert.equal(bucket1.injectSteps?.length, 1);
+  assert.equal(bucket1.injectSteps[0].systemMessage.systemMessage, '');
+  assert.match(bucket1.injectSteps[0].systemMessage.metadata.user_markdown, /\/compact/);
+  passed++;
+
+  const bucket1Repeat = runContextNudge({
+    invocationNum: 0,
+    conversationId: 'conv-1',
+    transcriptPath: transcript,
+    artifactDirectoryPath: artDir,
+  });
+  assert.deepEqual(bucket1Repeat, {}, 'Same bucket must be debounced');
+  passed++;
+
+  fs.writeFileSync(transcript, 'x'.repeat(7168));
+  const bucket2 = runContextNudge({
+    invocationNum: 0,
+    conversationId: 'conv-1',
+    transcriptPath: transcript,
+    artifactDirectoryPath: artDir,
+  });
+  assert.equal(bucket2.injectSteps?.length, 1);
+  assert.match(bucket2.injectSteps[0].systemMessage.metadata.user_markdown, /auto-compact|fresh chat/i);
+  passed++;
+
+  fs.writeFileSync(transcript, 'x'.repeat(1024));
+  const shrunk = runContextNudge({
+    invocationNum: 0,
+    conversationId: 'conv-1',
+    transcriptPath: transcript,
+    artifactDirectoryPath: artDir,
+  });
+  assert.deepEqual(shrunk, {}, 'Shrunk transcript post-compact must reset state silently');
+  fs.writeFileSync(transcript, 'x'.repeat(3072));
+  const retriggered = runContextNudge({
+    invocationNum: 0,
+    conversationId: 'conv-1',
+    transcriptPath: transcript,
+    artifactDirectoryPath: artDir,
+  });
+  assert.equal(retriggered.injectSteps?.length, 1, 'Growing again after reset must re-trigger bucket 1');
+  passed++;
+
+  const symArt = path.join(tmpNudge, 'sym-art');
+  const outsideDir = path.join(tmpNudge, 'outside-scratch');
+  fs.mkdirSync(symArt, { recursive: true });
+  fs.mkdirSync(outsideDir, { recursive: true });
+  fs.symlinkSync(outsideDir, path.join(symArt, 'scratch'), process.platform === 'win32' ? 'junction' : 'dir');
+  const symRes = runContextNudge({
+    invocationNum: 0,
+    conversationId: 'conv-sym',
+    transcriptPath: transcript,
+    artifactDirectoryPath: symArt,
+  });
+  assert.deepEqual(symRes, {}, 'Symlinked scratch dir must fail open without writing outside');
+  assert.equal(fs.existsSync(path.join(outsideDir, '.kaira-context-nudge.json')), false);
+  passed++;
+
+  const malformed = runContextNudge('{not-json', {}, true);
+  assert.deepEqual(malformed, {}, 'Malformed stdin must fail open');
+  passed++;
+} finally {
+  fs.rmSync(tmpNudge, { recursive: true, force: true });
+}
+
+// Skill, Agent & Hook Integrity Suite
+const skillsDir = path.join(PLUGIN_ROOT, 'skills');
+const skillEntries = fs.readdirSync(skillsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+assert.equal(skillEntries.length, 13, 'Expected 13 kaira-kit skills');
+const mdLinkRx = /\[[^\]]+\]\(([^)]+)\)/g;
+
+for (const entry of skillEntries) {
+  const skillFile = path.join(skillsDir, entry.name, 'SKILL.md');
+  assert.ok(fs.existsSync(skillFile), `Missing SKILL.md for ${entry.name}`);
+  const raw = fs.readFileSync(skillFile, 'utf8');
+  const bytes = Buffer.byteLength(raw, 'utf8');
+  assert.ok(bytes < 3072, `${entry.name}/SKILL.md exceeds 3072 B cap (${bytes} B)`);
+  assert.match(raw, new RegExp(`^---\\r?\\nname:\\s*${entry.name}\\r?\\ndescription:\\s*".+"`, 'm'), `Invalid frontmatter in ${entry.name}`);
+  assert.ok(!raw.includes('gpt-6.2-astra'), `Stale gpt-6.2-astra found in ${entry.name}`);
+  assert.ok(!raw.includes('<PLUGIN_ROOT>'), `Boilerplate <PLUGIN_ROOT> found in ${entry.name}`);
+  for (const m of raw.matchAll(mdLinkRx)) {
+    const target = m[1].trim();
+    if (/^(?:https?:|#|mailto:)/.test(target) || target.includes('<') || target.includes('>')) continue;
+    const resolved = path.resolve(path.dirname(skillFile), target.split('#')[0]);
+    assert.ok(fs.existsSync(resolved), `Broken relative link "${target}" in ${entry.name}/SKILL.md`);
+  }
+}
+passed++;
+
+const agentsDir = path.join(PLUGIN_ROOT, 'agents');
+for (const file of fs.readdirSync(agentsDir).filter((f) => f.endsWith('.md'))) {
+  const agentFile = path.join(agentsDir, file);
+  const raw = fs.readFileSync(agentFile, 'utf8');
+  for (const m of raw.matchAll(mdLinkRx)) {
+    const target = m[1].trim();
+    if (/^(?:https?:|#|mailto:)/.test(target) || target.includes('<') || target.includes('>')) continue;
+    const resolved = path.resolve(path.dirname(agentFile), target.split('#')[0]);
+    assert.ok(fs.existsSync(resolved), `Broken relative link "${target}" in agents/${file}`);
+  }
+}
+passed++;
+
+const hooksJson = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'hooks.json'), 'utf8'));
+const hookCmds = [];
+for (const cfg of Object.values(hooksJson)) {
+  for (const [ev, list] of Object.entries(cfg)) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (item.command) hookCmds.push(item.command);
+      if (Array.isArray(item.hooks)) {
+        for (const h of item.hooks) {
+          if (h.command) hookCmds.push(h.command);
+        }
+      }
+    }
+  }
+}
+assert.ok(hookCmds.length >= 2, 'Expected at least 2 hook commands in hooks.json');
+for (const cmd of hookCmds) {
+  const m = cmd.match(/scripts\/[A-Za-z0-9._-]+\.mjs/);
+  if (m) {
+    assert.ok(fs.existsSync(path.join(PLUGIN_ROOT, m[0])), `Missing hook script ${m[0]}`);
+  }
+}
+passed++;
+
+const readmeRaw = fs.readFileSync(path.join(PLUGIN_ROOT, 'README.md'), 'utf8');
+assert.ok(!readmeRaw.includes('gpt-6.2-astra'), 'Stale gpt-6.2-astra found in README.md');
+passed++;
 
 console.log(`test-guards: ${passed}/${passed} assertions passed`);

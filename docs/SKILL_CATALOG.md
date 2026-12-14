@@ -42,11 +42,12 @@ For daily plugin development, iterate and dogfood new skill shapes on the `dev` 
 
 **Chain:** `/grill-domain` -> `tdd-seams` -> `[/simplify-work]` -> `/no-comments` -> `/two-axis-review`
 
-1. Settle domain vocabulary and edge cases in 1–2 clickable rounds (`/grill-domain`).
-2. Build in tight vertical red-green slices at public seams (`tdd-seams`).
-3. *(Optional on multi-step builds)* Consolidate scaffolding, dead code, and shortcuts (`/simplify-work`).
-4. Strip narration bloat and fix any root-cause workarounds (`/no-comments`).
-5. Run `floor-guard.mjs` plus parallel Standards and Spec reviewers (`/two-axis-review`).
+1. Settle domain vocabulary and edge cases in 1–2 clickable rounds (`/grill-domain`, auto-deciding reversible trivia).
+2. *(Optional on long interviews)* Run the pre-filled `/compact` checkpoint (`references/compaction-protocol.md`) before coding.
+3. Build in tight vertical red-green slices at public seams (`tdd-seams`; `/compact` every 2–3 green slices on marathon builds).
+4. *(Optional on multi-step builds)* Consolidate scaffolding, dead code, and shortcuts (`/simplify-work`).
+5. Strip narration bloat and fix any root-cause workarounds (`/no-comments`).
+6. Run `floor-guard.mjs` plus parallel Standards and Spec reviewers (`/two-axis-review`).
 
 ```text
 /grill-domain Add per-workspace rate-limit overrides to src/ratelimit/ before I implement it.
@@ -200,7 +201,7 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
 | [`kaira-spec-reviewer`](../agents/kaira-spec-reviewer.md) | `/two-axis-review` | Axis 2 review against spec/ticket acceptance criteria |
 | [`kaira-inventive-catalyst`](../agents/kaira-inventive-catalyst.md) | `/horizon-map`, `/grill-domain` | TRIZ zero-context critic for breaking architectural deadlocks |
 
-### 4 Zero-Dependency Node.js `>= 20` Scripts (`scripts/`)
+### 5 Zero-Dependency Node.js `>= 20` Scripts (`scripts/`)
 
 ```bash
 # 1. Anti-cheating diff gate (suppressions, stubs, .skip, deleted assertions, loosened CONSTRAINTS.md, user home paths)
@@ -212,8 +213,8 @@ node scripts/second-opinion.mjs --preset diff --base main --dry-run
 # 3. Validate & inspect optional .agent-memory/failures.jsonl logs across local projects
 node scripts/memory-audit.mjs --roots /path/to/projects
 
-# 4. Run full guard & runner self-test suite (89 assertions)
+# 4. Run full guard, hook & skill-integrity self-test suite (171 assertions)
 node scripts/test-guards.mjs
 ```
 
-[`scripts/command-guard.mjs`](../scripts/command-guard.mjs) runs automatically via [`hooks.json`](../hooks.json) on every `PreToolUse` `run_command` call to block destructive shell commands (`rm -rf /`, Windows drive/profile wipes, `git push --force` to protected branches, `DROP DATABASE`, remote `curl | sh` / `iex (irm ...)`).
+[`scripts/command-guard.mjs`](../scripts/command-guard.mjs) runs automatically via [`hooks.json`](../hooks.json) on `PreToolUse` (`run_command`) to block destructive shell commands, and [`scripts/context-nudge.mjs`](../scripts/context-nudge.mjs) runs on `PreInvocation` (`invocationNum === 0`) to show a zero-token `/compact` reminder when session transcripts cross size thresholds.
