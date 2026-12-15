@@ -13,7 +13,7 @@ Consult only when updating `GLOSSARY.md`, resolving contested terms, writing/sup
 ## Verbatim ADRs (`docs/adr/NNNN-slug.md`)
 - Offer an ADR **only** when all 3 hold: (1) hard to reverse, (2) surprising without context, (3) real trade-off.
 - Record only the actual decision concisely without speculative fluff.
-- **Superseding:** When code moves on from an ADR, write a new ADR, list the old approach in `Considered Options` ("we did this and dropped it because..."), and **delete the old ADR** (Git preserves history).
+- **Superseding (Archiving ADRs):** When code moves on from an ADR, write a new ADR listing the superseded record, archive the old ADR into `docs/adr/superseded/` with `Status: Superseded by ADR-NNNN` (or run `doc-guard adr supersede <id>` when `kaira-doc` is installed), and keep both records linked rather than deleting accepted ADRs.
 
 ## Throwaway Prototypes
 - When UI feel or state dynamics cannot be settled on paper, spin up 2–3 contrasting throwaway prototypes on a `prototype/<name>` branch (or real-app renders) to compare side by side, then discard the branch.

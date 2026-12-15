@@ -5,6 +5,20 @@ All notable changes to `kaira-kit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-15
+
+### Added
+- `scripts/floor-guard.mjs`: Added SARIF 2.1.0 output (`--format sarif`, `KAIRA-KIT-*` rule IDs, `automationDetails.id: "kaira-kit/"`, canonical `kaira/v1` `partialFingerprints`), `--format json`, `--out <path>` (symlink-safe containment), `--exclude-rules <csv>`, `--capabilities` (`kaira-spoke/v1`), and `.kaira/ignore` fallback support.
+- `scripts/export-skills.mjs`: Added zero-dependency, symlink-free multi-client skill exporter (`agents`, `claude`, `gemini`, `github`) with `--check` drift verification.
+- `assets/header-light.svg`, `assets/header-dark.svg`: Added Dual-Polarity `ADR-0001` (`K // 01 KIT`, `0px`) headers.
+
+### Changed
+- `references/domain-modeling-guide.md`: Aligned ADR superseding to Archiving ADRs (`docs/adr/superseded/` + `doc-guard adr supersede`) for collision-free interoperability with `kaira-doc`.
+- `skills/kaira-router/SKILL.md` & `skills/retro-evolve/SKILL.md`: Added capability-aware dispatch to `kaira-doc` and `kaira-audit` plus cross-repo `kit_target` promotion paths.
+- `.github/workflows/ci.yml`: Pinned GitHub Actions to full 40-character commit SHAs.
+- `assets/logo.svg`: Migrated to `K // 01 KIT` `0px` Branded House monogram (`ADR-0001`).
+- `package.json`: Published-ready `@kairasystems/kaira-kit` with `"bin": { "floor-guard": "./scripts/floor-guard.mjs" }` and `"files"` whitelist.
+
 ## [2.2.0] - 2026-12-15
 
 ### Added

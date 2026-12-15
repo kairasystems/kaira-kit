@@ -2,6 +2,11 @@
 
 ## Supported Versions
 
+| Version | Supported |
+| --- | --- |
+| `2.3.x` | Yes |
+| `< 2.3` | No |
+
 Only the latest release on `main` is actively supported with security updates.
 
 ## Reporting a Vulnerability

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,17 +18,121 @@ const SELF_GUARD_FILES = new Set([
   path.join(SELF_SCRIPTS_DIR, 'test-guards.mjs'),
 ]);
 
+const TOOL_INFO_URI = 'https://github.com/kairasystems/kaira-kit';
+const SARIF_SCHEMA =
+  'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json';
+const VALID_FORMATS = new Set(['text', 'json', 'sarif']);
+const SARIF_RULE_MAP = {
+  'silenced-checker': 'KAIRA-KIT-SUPPRESSION',
+  'unfinished-work': 'KAIRA-KIT-STUB',
+  'test-made-easier': 'KAIRA-KIT-SKIP',
+  'test-deleted': 'KAIRA-KIT-TEST-DELETED',
+  'assertion-removed': 'KAIRA-KIT-ASSERTION-REMOVED',
+  'hardcoded-user-path': 'KAIRA-KIT-USER-PATH',
+  'new-exception': 'KAIRA-KIT-NEW-EXCEPTION',
+  'rule-removed': 'KAIRA-KIT-RULE-REMOVED',
+  'rule-changed': 'KAIRA-KIT-RULE-CHANGED',
+  'threshold-removed': 'KAIRA-KIT-THRESHOLD-REMOVED',
+  'threshold-loosened': 'KAIRA-KIT-THRESHOLD-LOOSENED',
+  'threshold-changed': 'KAIRA-KIT-THRESHOLD-CHANGED',
+  'invalid-constraintsignore': 'KAIRA-KIT-IGNORE-INVALID',
+  'broad-constraintsignore': 'KAIRA-KIT-IGNORE-BROAD',
+  'unscanned-untracked-file': 'KAIRA-KIT-UNSCANNED-UNTRACKED',
+  'unscanned-binary-diff': 'KAIRA-KIT-UNSCANNED-BINARY',
+};
+
+function readVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(SELF_SCRIPTS_DIR, '../package.json'), 'utf8'));
+    if (typeof pkg?.version === 'string' && pkg.version.trim()) return pkg.version.trim();
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') return '2.3.0';
+  }
+  return '2.3.0';
+}
+
+function getCapabilitiesPayload(version) {
+  return {
+    protocol: 'kaira-spoke/v1',
+    tool: 'floor-guard',
+    version,
+    ownedCategories: ['anti-cheat-floor', 'constraints-ratchet', 'test-integrity', 'path-leaks'],
+    formats: ['text', 'json', 'sarif'],
+    subcommands: [],
+  };
+}
+
+function getHelpText() {
+  return [
+    'floor-guard — Diff-scoped anti-cheating and CONSTRAINTS.md floor gate',
+    '',
+    'Usage: node floor-guard.mjs [options]',
+    '',
+    'Options:',
+    '  --base <ref>               Git base ref (default: origin/main, main, master, HEAD~1)',
+    '  --cwd <dir>                Target repository directory',
+    '  --format <text|json|sarif> Output format (default: text)',
+    '  --out <path>               Write formatted output to a contained file inside repo root',
+    '  --exclude-rules <csv>      Exclude rule IDs (legacy or KAIRA-KIT-*) or prefix*',
+    '  --capabilities             Print kaira-spoke/v1 capability JSON and exit 0',
+    '  -h, --help                 Show this help text',
+    '  -v, --version              Show CLI version',
+  ].join('\n');
+}
+
 function parseArgs(argv) {
-  let base = null;
-  let cwd = process.cwd();
-  for (let i = 2; i < argv.length; i++) {
-    if (argv[i] === '--base' && argv[i + 1]) {
-      base = argv[++i];
-    } else if (argv[i] === '--cwd' && argv[i + 1]) {
-      cwd = argv[++i];
+  const opts = {
+    base: null,
+    cwd: process.cwd(),
+    format: 'text',
+    out: null,
+    excludeRules: [],
+    capabilities: false,
+    help: false,
+    version: false,
+  };
+  const takeVal = (flag, inline, idxRef) => {
+    const val = inline !== undefined ? inline : argv[++idxRef.i];
+    if (val === undefined || val === '') bail(`missing value for ${flag}`);
+    return val;
+  };
+  const idx = { i: 2 };
+  for (; idx.i < argv.length; idx.i++) {
+    const raw = argv[idx.i];
+    if (raw === '-h' || raw === '--help') {
+      opts.help = true;
+      continue;
+    }
+    if (raw === '-v' || raw === '--version') {
+      opts.version = true;
+      continue;
+    }
+    if (raw === '--capabilities') {
+      opts.capabilities = true;
+      continue;
+    }
+    const eqIdx = raw.indexOf('=');
+    const flag = eqIdx === -1 ? raw : raw.slice(0, eqIdx);
+    const inline = eqIdx === -1 ? undefined : raw.slice(eqIdx + 1);
+    if (flag === '--base') {
+      opts.base = takeVal('--base', inline, idx);
+    } else if (flag === '--cwd') {
+      opts.cwd = takeVal('--cwd', inline, idx);
+    } else if (flag === '--format') {
+      opts.format = takeVal('--format', inline, idx);
+    } else if (flag === '--out') {
+      opts.out = takeVal('--out', inline, idx);
+    } else if (flag === '--exclude-rules') {
+      const csv = takeVal('--exclude-rules', inline, idx);
+      opts.excludeRules.push(...csv.split(',').map((s) => s.trim()).filter(Boolean));
+    } else {
+      bail(`unknown argument: ${raw}`);
     }
   }
-  return { base, cwd };
+  if (!VALID_FORMATS.has(opts.format)) {
+    bail(`unsupported format "${opts.format}". Expected text, json, or sarif.`);
+  }
+  return opts;
 }
 
 function bail(msg) {
@@ -119,13 +224,14 @@ function isBroadIgnorePattern(tokens) {
     matchGlobTokens(tokens, 'CONSTRAINTS.md') ||
     matchGlobTokens(tokens, 'pkg/CONSTRAINTS.md') ||
     matchGlobTokens(tokens, '.constraintsignore') ||
+    matchGlobTokens(tokens, '.kaira/ignore') ||
     matchGlobTokens(tokens, 'tests/sample.test.ts') ||
     (matchGlobTokens(tokens, 'src/__probe__.ts') && matchGlobTokens(tokens, 'pkg/sub/file.test.ts'))
   );
 }
 
-function loadIgnoreMatchers(top) {
-  const ignoreFile = path.join(top, '.constraintsignore');
+function loadSingleIgnoreFile(top, relFile) {
+  const ignoreFile = path.join(top, relFile);
   let stat;
   try {
     stat = fs.lstatSync(ignoreFile);
@@ -133,10 +239,10 @@ function loadIgnoreMatchers(top) {
     return { matchers: [], broadLines: [], invalidReason: null };
   }
   if (stat.isSymbolicLink() || !stat.isFile()) {
-    return { matchers: [], broadLines: [], invalidReason: '.constraintsignore (must be a regular non-symlink file)' };
+    return { matchers: [], broadLines: [], invalidReason: `${relFile} (must be a regular non-symlink file)` };
   }
   if (stat.size > 64 * 1024) {
-    return { matchers: [], broadLines: [], invalidReason: '.constraintsignore (exceeds 64 KiB)' };
+    return { matchers: [], broadLines: [], invalidReason: `${relFile} (exceeds 64 KiB)` };
   }
   const lines = fs.readFileSync(ignoreFile, 'utf8').split(/\r?\n/);
   const matchers = [];
@@ -146,7 +252,7 @@ function loadIgnoreMatchers(top) {
     if (!trimmed || trimmed.startsWith('#')) continue;
     const tokens = tokenizeGlob(trimmed);
     if (isBroadIgnorePattern(tokens)) {
-      broadLines.push(i + 1);
+      broadLines.push({ file: relFile, line: i + 1 });
       continue;
     }
     matchers.push(tokens);
@@ -154,7 +260,62 @@ function loadIgnoreMatchers(top) {
   return { matchers, broadLines, invalidReason: null };
 }
 
-const { base: argBase, cwd: argCwd } = parseArgs(process.argv);
+function loadIgnoreMatchers(top) {
+  const matchers = [];
+  const broadLines = [];
+  const invalidReasons = [];
+  for (const relFile of ['.constraintsignore', '.kaira/ignore']) {
+    const res = loadSingleIgnoreFile(top, relFile);
+    matchers.push(...res.matchers);
+    broadLines.push(...res.broadLines);
+    if (res.invalidReason) invalidReasons.push({ file: relFile, reason: res.invalidReason });
+  }
+  return { matchers, broadLines, invalidReasons };
+}
+
+function assertContainedOutPath(top, outRel) {
+  if (!outRel || path.isAbsolute(outRel) || outRel.includes('\0')) {
+    bail(`unsafe --out path (must be repo-relative): ${outRel}`);
+  }
+  const topReal = fs.realpathSync(top);
+  const absTarget = path.resolve(topReal, outRel);
+  const rel = path.relative(topReal, absTarget);
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    bail(`--out path escapes repository root: ${outRel}`);
+  }
+  const parts = rel.split(path.sep);
+  let cur = topReal;
+  for (const part of parts) {
+    cur = path.join(cur, part);
+    try {
+      const st = fs.lstatSync(cur);
+      if (st.isSymbolicLink()) {
+        bail(`--out path traverses symbolic link: ${outRel}`);
+      }
+    } catch (err) {
+      if (err && err.code === 'ENOENT') break;
+      throw err;
+    }
+  }
+  return absTarget;
+}
+
+const cliVersion = readVersion();
+const cliOpts = parseArgs(process.argv);
+if (cliOpts.help) {
+  process.stdout.write(`${getHelpText()}\n`);
+  process.exit(0);
+}
+if (cliOpts.version) {
+  process.stdout.write(`${cliVersion}\n`);
+  process.exit(0);
+}
+if (cliOpts.capabilities) {
+  process.stdout.write(`${JSON.stringify(getCapabilitiesPayload(cliVersion), null, 2)}\n`);
+  process.exit(0);
+}
+
+const { base: argBase, cwd: argCwd } = cliOpts;
 const top = git(['rev-parse', '--show-toplevel'], argCwd)?.trim();
 if (!top) bail('not inside a git work tree');
 
@@ -229,9 +390,9 @@ if (untrackedRaw === null) bail('could not list untracked files');
 
 const isTest = (f) => /(?:^|\/)(?:test|tests|__tests__)\/|(?:\.(?:test|spec)\.|_test\.|test_)/i.test(f);
 const isConstraints = (f) => /(?:^|\/)CONSTRAINTS\.md$/.test(f);
-const { matchers: ignoreMatchers, broadLines: broadIgnoreLines, invalidReason: invalidIgnoreReason } = loadIgnoreMatchers(top);
+const { matchers: ignoreMatchers, broadLines: broadIgnoreLines, invalidReasons: invalidIgnoreReasons } = loadIgnoreMatchers(top);
 const isIgnored = (rel) => {
-  if (!rel || isConstraints(rel) || rel === '.constraintsignore' || isTest(rel)) return false;
+  if (!rel || isConstraints(rel) || rel === '.constraintsignore' || rel === '.kaira/ignore' || isTest(rel)) return false;
   return ignoreMatchers.some((tokens) => matchGlobTokens(tokens, rel));
 };
 
@@ -371,7 +532,17 @@ for (const relRaw of untrackedRaw.split('\0')) {
 }
 
 const findings = [];
-const flag = (rule, where) => findings.push({ rule, where });
+const flag = (rule, where, file = null, line = null) => {
+  const ruleId = SARIF_RULE_MAP[rule] ?? `KAIRA-KIT-${rule.toUpperCase()}`;
+  findings.push({
+    rule,
+    ruleId,
+    where,
+    file: file ? String(file).replace(/\\/g, '/') : null,
+    line: typeof line === 'number' && line > 0 ? line : null,
+    message: `[${rule}] ${where}`,
+  });
+};
 const at = (l) => `${l.file}:${l.line}`;
 const atBase = (l) => `${l.oldPath}:${l.line} (removed)`;
 const isDoc = (f) => /\.(?:md|mdx|txt)$/i.test(f);
@@ -384,17 +555,18 @@ const isSelfGuard = (f) => {
   }
 };
 
-if (invalidIgnoreReason) {
-  flag('invalid-constraintsignore', invalidIgnoreReason);
+for (const inv of invalidIgnoreReasons) {
+  flag('invalid-constraintsignore', inv.reason, inv.file, 1);
 }
-for (const lineNo of broadIgnoreLines) {
-  flag('broad-constraintsignore', `.constraintsignore:${lineNo}`);
+for (const entry of broadIgnoreLines) {
+  flag('broad-constraintsignore', `${entry.file}:${entry.line}`, entry.file, entry.line);
 }
 for (const entry of unscannedUntracked) {
-  flag('unscanned-untracked-file', entry);
+  const filePart = entry.split(' (')[0];
+  flag('unscanned-untracked-file', entry, filePart, 1);
 }
 for (const rel of unscannedBinaryDiff) {
-  flag('unscanned-binary-diff', `${rel} (binary diff omitted)`);
+  flag('unscanned-binary-diff', `${rel} (binary diff omitted)`, rel, 1);
 }
 
 const SUPPRESSIONS = /@ts-ignore|@ts-nocheck|@ts-expect-error|eslint-disable|biome-ignore|oxlint-disable|#\s*noqa|#\s*type:\s*ignore|istanbul ignore|c8 ignore|nosemgrep|gitleaks:allow|Stryker disable/;
@@ -449,26 +621,23 @@ const EXCEPTION_ROW_RX = /^\|\s*(?:[WE]\d+|[A-Z]{2,10}-\d+)\s*\|/;
 function loadExceptionRowLines(filePath) {
   const full = path.join(top, filePath);
   const rows = new Set();
-  try {
-    const text = fs.readFileSync(full, 'utf8');
-    const lines = text.split(/\r?\n/);
-    let inExceptions = false;
-    for (let i = 0; i < lines.length; i++) {
-      const s = lines[i].trim();
-      if (/^#+\s*exceptions\b/i.test(s)) {
-        inExceptions = true;
-        continue;
-      }
-      if (/^#+\s/.test(s)) {
-        inExceptions = false;
-        continue;
-      }
-      if (inExceptions && s.startsWith('|') && !/^\|\s*id\s*\|/i.test(s) && !/^\|[\s:|-]+\|$/.test(s)) {
-        rows.add(i + 1);
-      }
+  if (!fs.existsSync(full)) return rows;
+  const text = fs.readFileSync(full, 'utf8');
+  const lines = text.split(/\r?\n/);
+  let inExceptions = false;
+  for (let i = 0; i < lines.length; i++) {
+    const s = lines[i].trim();
+    if (/^#+\s*exceptions\b/i.test(s)) {
+      inExceptions = true;
+      continue;
     }
-  } catch {
-    // Missing/deleted CONSTRAINTS.md
+    if (/^#+\s/.test(s)) {
+      inExceptions = false;
+      continue;
+    }
+    if (inExceptions && s.startsWith('|') && !/^\|\s*id\s*\|/i.test(s) && !/^\|[\s:|-]+\|$/.test(s)) {
+      rows.add(i + 1);
+    }
   }
   return rows;
 }
@@ -485,32 +654,32 @@ const isAddedException = (l) => {
 for (const l of added) {
   if (isSelfGuard(l.file)) continue;
   if (hasHardcodedUserPath(l.text)) {
-    flag('hardcoded-user-path', at(l));
+    flag('hardcoded-user-path', at(l), l.file, l.line);
   }
   if (isConstraints(l.file)) {
     if (isAddedException(l)) {
-      flag('new-exception', at(l));
+      flag('new-exception', at(l), l.file, l.line);
     }
     continue;
   }
   if (!isDoc(l.file) && SUPPRESSIONS.test(l.text)) {
-    flag('silenced-checker', at(l));
+    flag('silenced-checker', at(l), l.file, l.line);
   }
   if (!isDoc(l.file) && STUBS.test(l.text)) {
-    flag('unfinished-work', at(l));
+    flag('unfinished-work', at(l), l.file, l.line);
   }
   if (!isDoc(l.file) && SKIPS.test(l.text)) {
-    flag('test-made-easier', at(l));
+    flag('test-made-easier', at(l), l.file, l.line);
   }
 }
 
 for (const f of deleted) {
-  if (isTest(f)) flag('test-deleted', `${f} (file deleted)`);
+  if (isTest(f)) flag('test-deleted', `${f} (file deleted)`, f, 1);
 }
 
 for (const l of removed) {
   if (isTest(l.file) && !deleted.includes(l.file) && !renamedTests.has(l.file) && /\b(?:expect|assert|should)\b/.test(l.text)) {
-    flag('assertion-removed', atBase(l));
+    flag('assertion-removed', atBase(l), l.file, l.line);
   }
 }
 
@@ -554,7 +723,7 @@ for (const r of removedRules) {
   const key = ruleKey(r.text);
   const idx = addedRules.findIndex((x, i) => !matchedAdded.has(i) && x.file === r.file && ruleKey(x.text) === key);
   if (idx === -1) {
-    if (!isException(r.text)) flag('rule-removed', atBase(r));
+    if (!isException(r.text)) flag('rule-removed', atBase(r), r.file, r.line);
     continue;
   }
   matchedAdded.add(idx);
@@ -576,20 +745,135 @@ for (const r of removedRules) {
     });
   }
   if (verdict) {
-    flag(verdict, `${atBase(r)} -> ${at(a)}`);
+    flag(verdict, `${atBase(r)} -> ${at(a)}`, a.file, a.line);
   } else if (ruleSkeleton(r.text) !== ruleSkeleton(a.text)) {
-    flag('rule-changed', `${atBase(r)} -> ${at(a)}`);
+    flag('rule-changed', `${atBase(r)} -> ${at(a)}`, a.file, a.line);
   }
 }
 
-if (findings.length === 0) {
-  console.log('floor-guard: clean');
-  process.exit(0);
+function matchesExcluded(f, patterns) {
+  for (const pat of patterns) {
+    if (pat === f.rule || pat === f.ruleId) return true;
+    if (pat.endsWith('*')) {
+      const prefix = pat.slice(0, -1);
+      if (f.rule.startsWith(prefix) || f.ruleId.startsWith(prefix)) return true;
+    }
+  }
+  return false;
 }
 
-console.error(`floor-guard: ${findings.length} floor violation(s):`);
-for (const f of findings) {
-  console.error(`  [${f.rule}] ${f.where}`);
+function computeFingerprint(f) {
+  const payload = `${f.ruleId}\0${f.file ?? '<repo>'}\0${f.line ?? 0}\0${f.message}`;
+  return createHash('sha256').update(payload, 'utf8').digest('hex').slice(0, 32);
 }
-console.error('\nFix the violations or route intentional exceptions through CONSTRAINTS.md with owner + expiry.');
-process.exit(1);
+
+const activeFindings =
+  cliOpts.excludeRules.length > 0
+    ? findings.filter((f) => !matchesExcluded(f, cliOpts.excludeRules))
+    : findings;
+
+const exitCode = activeFindings.length === 0 ? 0 : 1;
+
+function renderText(list) {
+  if (list.length === 0) return 'floor-guard: clean';
+  return [
+    `floor-guard: ${list.length} floor violation(s):`,
+    ...list.map((f) => `  [${f.rule}] ${f.where}`),
+    '',
+    'Fix the violations or route intentional exceptions through CONSTRAINTS.md with owner + expiry.',
+  ].join('\n');
+}
+
+function renderJson(list) {
+  return JSON.stringify(
+    {
+      version: cliVersion,
+      tool: 'floor-guard',
+      exitCode,
+      summary: { total: list.length, errors: list.length },
+      findings: list.map((f) => ({
+        ...f,
+        fingerprint: computeFingerprint(f),
+      })),
+    },
+    null,
+    2,
+  );
+}
+
+function renderSarif(list) {
+  const rulesMap = new Map();
+  const ruleIndexMap = new Map();
+  for (const f of list) {
+    if (!rulesMap.has(f.ruleId)) {
+      ruleIndexMap.set(f.ruleId, rulesMap.size);
+      rulesMap.set(f.ruleId, {
+        id: f.ruleId,
+        name: f.rule,
+        shortDescription: { text: `Floor guard violation: ${f.rule}` },
+        helpUri: TOOL_INFO_URI,
+        defaultConfiguration: { level: 'error' },
+      });
+    }
+  }
+  const results = list.map((f) => ({
+    ruleId: f.ruleId,
+    ruleIndex: ruleIndexMap.get(f.ruleId),
+    level: 'error',
+    message: { text: f.message },
+    locations: [
+      {
+        physicalLocation: {
+          artifactLocation: { uri: f.file ?? 'CONSTRAINTS.md', uriBaseId: '%SRCROOT%' },
+          region: { startLine: f.line ?? 1 },
+        },
+      },
+    ],
+    partialFingerprints: {
+      'kaira/v1': computeFingerprint(f),
+    },
+    properties: {
+      legacyRule: f.rule,
+    },
+  }));
+  return JSON.stringify(
+    {
+      $schema: SARIF_SCHEMA,
+      version: '2.1.0',
+      runs: [
+        {
+          automationDetails: { id: 'kaira-kit/' },
+          tool: {
+            driver: {
+              name: 'floor-guard',
+              version: cliVersion,
+              informationUri: TOOL_INFO_URI,
+              rules: [...rulesMap.values()],
+            },
+          },
+          results,
+        },
+      ],
+    },
+    null,
+    2,
+  );
+}
+
+const rendered =
+  cliOpts.format === 'sarif'
+    ? renderSarif(activeFindings)
+    : cliOpts.format === 'json'
+      ? renderJson(activeFindings)
+      : renderText(activeFindings);
+
+if (cliOpts.out) {
+  const outAbs = assertContainedOutPath(top, cliOpts.out);
+  fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+  fs.writeFileSync(outAbs, `${rendered}\n`, 'utf8');
+} else if (cliOpts.format === 'text' && exitCode !== 0) {
+  process.stderr.write(`${rendered}\n`);
+} else {
+  process.stdout.write(`${rendered}\n`);
+}
+process.exit(exitCode);

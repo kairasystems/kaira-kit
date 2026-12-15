@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="Kaira Kit logo" width="84" height="84" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/header-light.svg" />
+    <img src="assets/header-light.svg" alt="K // 01 KIT — Kaira Kit" width="960" />
+  </picture>
 </p>
 
 <h1 align="center">Kaira Kit (<code>kaira-kit</code>)</h1>
@@ -21,7 +25,7 @@ Prompt-only AI coding rules fail silently: agents add `@ts-ignore`, `.skip` fail
 
 ## Why `kaira-kit`?
 
-- **Mechanical checks beat prose:** Ships with [`command-guard.mjs`](scripts/command-guard.mjs) (quote-aware shell tokenizer, wrapper unwrapper, and `argv`-level `PreToolUse` hook), [`context-nudge.mjs`](scripts/context-nudge.mjs) (zero-token `PreInvocation` `/compact` threshold reminder), [`floor-guard.mjs`](scripts/floor-guard.mjs) (diff-scoped anti-cheating & path-leak gate), [`second-opinion.mjs`](scripts/second-opinion.mjs) (cross-family runner), and [`memory-audit.mjs`](scripts/memory-audit.mjs) (JSONL failure-log validator), verified by `171` automated assertions (including a false-negative bypass mutation corpus and skill/link integrity suite) in [`scripts/test-guards.mjs`](scripts/test-guards.mjs).
+- **Mechanical checks beat prose:** Ships with [`command-guard.mjs`](scripts/command-guard.mjs) (quote-aware shell tokenizer, wrapper unwrapper, and `argv`-level `PreToolUse` hook), [`context-nudge.mjs`](scripts/context-nudge.mjs) (zero-token `PreInvocation` `/compact` threshold reminder), [`floor-guard.mjs`](scripts/floor-guard.mjs) (diff-scoped anti-cheating & path-leak gate), [`second-opinion.mjs`](scripts/second-opinion.mjs) (cross-family runner), and [`memory-audit.mjs`](scripts/memory-audit.mjs) (JSONL failure-log validator), verified by `180` automated assertions (including a false-negative bypass mutation corpus and skill/link integrity suite) in [`scripts/test-guards.mjs`](scripts/test-guards.mjs).
 - **Human-near-the-loop & ecological compute:** Agents own reversible design and implementation choices autonomously inside hard escalation gates, right-sizing primary models (`/plan`, Flash/Pro/Neon) and subagent `Model` tiers (`flash_lite`/`flash`/`inherit`/`pro`) while keeping always-on [`rules/AGENTS.md`](rules/AGENTS.md) static (~1.9 KB) and all 13 `SKILL.md` files under `3 KB` via disclosed `references/`.
 - **Cross-family blind-spot detection without quota burn:** Runs primary work on Gemini 4, then pulls read-only second opinions from OpenAI Codex (`gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.1-terra`) or quota-capped Claude (`claude-sonnet-5-5`, `16 KiB` cap) while blocking `ultra` task delegation by default.
 - **Composable by design:** Never competes with dedicated multi-phase spec pipelines, UI craft skills, or security-audit plugins already installed in your workspace.
@@ -66,7 +70,15 @@ floor-guard: 4 floor violation(s):
 Fix the violations or route intentional exceptions through CONSTRAINTS.md with owner + expiry.
 ```
 
-Supports `.constraintsignore` glob patterns at the repository root to exclude generated fixtures or vendored paths.
+Supports `.constraintsignore` and `.kaira/ignore` glob patterns at the repository root to exclude generated fixtures or vendored paths, plus `--format sarif|json|text`, `--out <path>`, `--exclude-rules <csv>`, and `--capabilities` (`kaira-spoke/v1`).
+
+## Kaira Engineering Kit
+
+`kaira-kit` (`K // 01 KIT`) works 100% standalone and composes cleanly over a shared SARIF 2.1.0 (`kaira/v1`) backplane with:
+- **`K // 02 AUDIT` (`kaira-audit`):** AST/SAST/SCA, secrets, Git forensics, and unified localhost SARIF triage workbench (`kaira-audit view`).
+- **`K // 03 DOC` (`kaira-doc`):** Deterministic Diátaxis docs, Archiving ADRs, SPDX 3.29 licensing, and GitHub/Forgejo governance (`doc-guard check`).
+
+Export skills to Antigravity, Claude Code, Gemini CLI, or GitHub Copilot without symlinks via `node scripts/export-skills.mjs --clients agents,claude,gemini,github --target <repo>`.
 
 ---
 
@@ -121,7 +133,7 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
 - [`scripts/floor-guard.mjs`](scripts/floor-guard.mjs) — Diff-scoped anti-cheating gate catching `@ts-ignore`, `eslint-disable`, `# noqa`, `.skip`, empty `catch {}`, deleted tests/assertions, loosened `CONSTRAINTS.md` thresholds, and hardcoded user home paths
 - [`scripts/second-opinion.mjs`](scripts/second-opinion.mjs) — Read-only cross-family runner with `--dry-run`, `ultra` guard, single net diff extraction (committed + staged + unstaged + untracked), and `16 KiB` Claude quota cap
 - [`scripts/memory-audit.mjs`](scripts/memory-audit.mjs) — Schema validator and cross-project aggregator for optional git-ignored `.agent-memory/failures.jsonl` logs
-- [`scripts/test-guards.mjs`](scripts/test-guards.mjs) — Automated test suite (`171` assertions) covering command/floor/memory/second-opinion/context-nudge guards plus skill size & relative-link integrity
+- [`scripts/test-guards.mjs`](scripts/test-guards.mjs) — Automated test suite (`180` assertions) covering command/floor/memory/second-opinion/context-nudge guards plus skill size & relative-link integrity
 - `references/` — [`compaction-protocol.md`](references/compaction-protocol.md), [`boundary-gates.md`](references/boundary-gates.md), [`horizon-map-template.md`](references/horizon-map-template.md), [`domain-modeling-guide.md`](references/domain-modeling-guide.md), [`coding-standards-template.md`](references/coding-standards-template.md), [`constraints-template.md`](references/constraints-template.md), [`writing-for-agents.md`](references/writing-for-agents.md)
 
 ---

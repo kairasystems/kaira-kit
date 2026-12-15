@@ -25,6 +25,8 @@ disable-model-invocation: true
 5. **Scope Gate (Anti-Sediment):**
    - Project-specific fix -> project `CONSTRAINTS.md` / `CODING_STANDARDS.md` / CI.
    - Narrow domain check (FFI, schema, UI, parser, sim) -> [boundary-gates.md](../../references/boundary-gates.md).
+   - Docs/ADR/license/CI governance (`kit_target: "kaira-doc"`) -> propose check/template/skill update in `kaira-doc` (dedicated branch, human approval required).
+   - AST/SAST/secrets/forensics/viewer (`kit_target: "kaira-audit"`) -> propose rule/adapter update in `kaira-audit` (dedicated branch, human approval required).
    - Global `kaira-kit` skill -> ONLY with `>= 1` stale/no-op line deleted per line added.
 
 ## Output & Wait

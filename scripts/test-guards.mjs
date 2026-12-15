@@ -1056,4 +1056,110 @@ const readmeRaw = fs.readFileSync(path.join(PLUGIN_ROOT, 'README.md'), 'utf8');
 assert.ok(!readmeRaw.includes('gpt-6.2-astra'), 'Stale gpt-6.2-astra found in README.md');
 passed++;
 
+// Phase 2A Ecosystem Suite: SARIF 2.1.0, kaira-spoke/v1, .kaira/ignore, export-skills, ADR-0001 brand
+const capRes = spawnSync(process.execPath, [FLOOR_GUARD, '--capabilities'], { encoding: 'utf8' });
+assert.equal(capRes.status, 0, 'floor-guard --capabilities must exit 0');
+const capPayload = JSON.parse(capRes.stdout);
+assert.equal(capPayload.protocol, 'kaira-spoke/v1');
+assert.equal(capPayload.tool, 'floor-guard');
+assert.ok(capPayload.formats.includes('sarif'));
+passed++;
+
+const tmpEco = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-kit-eco-'));
+try {
+  execFileSync('git', ['init', '-b', 'main'], { cwd: tmpEco, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpEco, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpEco, stdio: 'ignore' });
+  fs.writeFileSync(path.join(tmpEco, 'index.js'), 'export const ok = 1;\n', 'utf8');
+  execFileSync('git', ['add', 'index.js'], { cwd: tmpEco, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpEco, stdio: 'ignore' });
+
+  fs.writeFileSync(path.join(tmpEco, 'bad.js'), 'export function f() { throw new Error("not implemented"); }\n', 'utf8');
+
+  const sarifRes = spawnSync(process.execPath, [FLOOR_GUARD, '--base', 'main', '--cwd', tmpEco, '--format', 'sarif'], {
+    encoding: 'utf8',
+  });
+  assert.equal(sarifRes.status, 1, 'SARIF violation must exit 1');
+  const sarif = JSON.parse(sarifRes.stdout);
+  assert.equal(sarif.version, '2.1.0');
+  assert.equal(sarif.runs[0].automationDetails.id, 'kaira-kit/');
+  assert.equal(sarif.runs[0].results[0].ruleId, 'KAIRA-KIT-STUB');
+  assert.equal(sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uriBaseId, '%SRCROOT%');
+  assert.match(sarif.runs[0].results[0].partialFingerprints['kaira/v1'], /^[0-9a-f]{32}$/);
+  passed++;
+
+  const outRes = spawnSync(
+    process.execPath,
+    [FLOOR_GUARD, '--base', 'main', '--cwd', tmpEco, '--format', 'sarif', '--out', '.kaira/reports/fg.sarif.json'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(outRes.status, 1);
+  assert.equal(fs.existsSync(path.join(tmpEco, '.kaira', 'reports', 'fg.sarif.json')), true);
+  passed++;
+
+  const escRes = spawnSync(
+    process.execPath,
+    [FLOOR_GUARD, '--base', 'main', '--cwd', tmpEco, '--format', 'json', '--out', '../escape.json'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(escRes.status, 2, '--out escaping repo root must exit 2');
+  passed++;
+
+  const exclRes = spawnSync(
+    process.execPath,
+    [FLOOR_GUARD, '--base', 'main', '--cwd', tmpEco, '--format', 'json', '--exclude-rules', 'KAIRA-KIT-STUB'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(exclRes.status, 0, '--exclude-rules KAIRA-KIT-STUB must suppress stub finding');
+  passed++;
+
+  fs.mkdirSync(path.join(tmpEco, '.kaira'), { recursive: true });
+  fs.writeFileSync(path.join(tmpEco, '.kaira', 'ignore'), 'bad.js\n', 'utf8');
+  const ignRes = spawnSync(process.execPath, [FLOOR_GUARD, '--base', 'main', '--cwd', tmpEco], { encoding: 'utf8' });
+  assert.equal(ignRes.status, 0, '.kaira/ignore must exclude non-test path');
+  passed++;
+
+  fs.writeFileSync(path.join(tmpEco, '.kaira', 'ignore'), '**/*\n', 'utf8');
+  const broadRes = spawnSync(process.execPath, [FLOOR_GUARD, '--base', 'main', '--cwd', tmpEco, '--format', 'json'], {
+    encoding: 'utf8',
+  });
+  assert.equal(broadRes.status, 1);
+  const broadJson = JSON.parse(broadRes.stdout);
+  assert.ok(broadJson.findings.some((f) => f.ruleId === 'KAIRA-KIT-IGNORE-BROAD'));
+  passed++;
+
+  const exportTarget = path.join(tmpEco, 'exported');
+  fs.mkdirSync(exportTarget, { recursive: true });
+  const EXPORT_SKILLS = path.join(__dirname, 'export-skills.mjs');
+  const expRes = spawnSync(
+    process.execPath,
+    [EXPORT_SKILLS, '--target', exportTarget, '--clients', 'agents,claude,gemini,github'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(expRes.status, 0, `export-skills failed: ${expRes.stderr}`);
+  const expCheck = spawnSync(
+    process.execPath,
+    [EXPORT_SKILLS, '--target', exportTarget, '--clients', 'agents,claude,gemini,github', '--check'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(expCheck.status, 0, `export-skills --check failed: ${expCheck.stderr}`);
+  fs.appendFileSync(path.join(exportTarget, '.agents', 'skills', 'kaira-router', 'SKILL.md'), '\ndrift\n', 'utf8');
+  const expDrift = spawnSync(
+    process.execPath,
+    [EXPORT_SKILLS, '--target', exportTarget, '--clients', 'agents,claude,gemini,github', '--check'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(expDrift.status, 1, 'export-skills --check must fail on drift');
+  passed++;
+} finally {
+  fs.rmSync(tmpEco, { recursive: true, force: true });
+}
+
+for (const svgName of ['logo.svg', 'header-light.svg', 'header-dark.svg']) {
+  const svgRaw = fs.readFileSync(path.join(PLUGIN_ROOT, 'assets', svgName), 'utf8');
+  assert.ok(!/#10B981|#34D399/i.test(svgRaw), `Legacy emerald found in assets/${svgName}`);
+  assert.ok(!/rx="[1-9]/.test(svgRaw), `Rounded corners found in assets/${svgName}`);
+}
+passed++;
+
 console.log(`test-guards: ${passed}/${passed} assertions passed`);
