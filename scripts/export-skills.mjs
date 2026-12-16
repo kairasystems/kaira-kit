@@ -10,7 +10,7 @@ export const SUPPORTED_CLIENTS = Object.freeze({
   github: '.github/skills',
 });
 
-const SHARED_REF_RX = /(?:\.\.\/){2}(references|scripts)\/([A-Za-z0-9_./-]+)/g;
+const SHARED_REF_RX = /(?:\.\.\/){2}(references|scripts|agents)\/([A-Za-z0-9_./-]+)/g;
 
 export class ExportCliError extends Error {
   constructor(message, exitCode = 2) {
@@ -64,6 +64,9 @@ function assertContainedSource(sourceRoot, targetPath, label) {
 }
 
 function assertNoSymlinkPath(baseDir, relPath) {
+  if (fs.existsSync(baseDir) && fs.lstatSync(baseDir).isSymbolicLink()) {
+    throw new ExportCliError(`Refusing symbolic link in destination root: ${baseDir}`, 2);
+  }
   const parts = relPath.split(/[\\/]/).filter(Boolean);
   let cur = baseDir;
   for (const part of parts) {
@@ -79,6 +82,15 @@ function assertNoSymlinkPath(baseDir, relPath) {
   }
 }
 
+function lstatOrNull(targetPath) {
+  try {
+    return fs.lstatSync(targetPath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
 function buildSkillBundle(sourceRoot, skillName) {
   const skillSrc = path.join(sourceRoot, 'skills', skillName, 'SKILL.md');
   const realSkill = assertContainedSource(sourceRoot, skillSrc, `skills/${skillName}/SKILL.md`);
@@ -87,8 +99,12 @@ function buildSkillBundle(sourceRoot, skillName) {
   const files = new Map();
   const rewritten = raw.replace(SHARED_REF_RX, (_m, bucket, relPath) => {
     const cleanRel = relPath.replace(/\\/g, '/');
-    const assetSrc = path.join(sourceRoot, bucket, cleanRel);
-    const realAsset = assertContainedSource(sourceRoot, assetSrc, `${bucket}/${cleanRel}`);
+    if (cleanRel.split('/').some((seg) => seg === '..' || seg === '.')) {
+      throw new ExportCliError(`Refusing relative traversal in shared reference: ${bucket}/${cleanRel}`, 2);
+    }
+    const bucketRoot = path.resolve(sourceRoot, bucket);
+    const assetSrc = path.join(bucketRoot, cleanRel);
+    const realAsset = assertContainedSource(bucketRoot, assetSrc, `${bucket}/${cleanRel}`);
     const assetText = normalizeTextToLf(fs.readFileSync(realAsset, 'utf8'));
     files.set(`assets/${bucket}/${cleanRel}`, Buffer.from(assetText, 'utf8'));
     return `assets/${bucket}/${cleanRel}`;
@@ -155,10 +171,15 @@ export function exportSkills({
 
     for (const skillName of selectedSkills) {
       const expectedFiles = bundles.get(skillName);
+      assertNoSymlinkPath(targetRoot, path.join(clientRel, skillName));
       const skillDest = path.join(clientDir, skillName);
+      const destStat = lstatOrNull(skillDest);
+      if (destStat && destStat.isSymbolicLink()) {
+        throw new ExportCliError(`Refusing symbolic link in destination: ${skillDest}`, 2);
+      }
 
       if (check) {
-        if (!fs.existsSync(skillDest)) {
+        if (!destStat || !destStat.isDirectory()) {
           drifted.push(`${client}/${skillName}`);
           continue;
         }
@@ -170,6 +191,7 @@ export function exportSkills({
         }
         let mismatch = false;
         for (const [rel, buf] of expectedFiles.entries()) {
+          assertNoSymlinkPath(skillDest, rel);
           const actualBuf = fs.readFileSync(path.join(skillDest, rel));
           if (!actualBuf.equals(buf)) {
             mismatch = true;
@@ -180,10 +202,11 @@ export function exportSkills({
         continue;
       }
 
-      if (clean && fs.existsSync(skillDest)) {
+      if (clean && destStat) {
         fs.rmSync(skillDest, { recursive: true, force: true });
       }
       for (const [rel, buf] of expectedFiles.entries()) {
+        assertNoSymlinkPath(skillDest, rel);
         const destAbs = path.join(skillDest, rel);
         fs.mkdirSync(path.dirname(destAbs), { recursive: true });
         fs.writeFileSync(destAbs, buf);
@@ -220,24 +243,48 @@ export function runExportCli(
 ) {
   try {
     const opts = { clean: true, check: false, help: false };
-    for (let i = 0; i < argv.length; i++) {
-      const arg = argv[i];
-      if (arg === '-h' || arg === '--help') {
+    const takeOpt = (flag, inline, idxRef) => {
+      const val = inline !== undefined ? inline : argv[++idxRef.i];
+      if (!val || (inline === undefined && val.startsWith('--'))) {
+        throw new ExportCliError(`Missing value for ${flag}`, 2);
+      }
+      return val;
+    };
+    const parseCsv = (flag, val) => {
+      const items = val.split(',').map((s) => s.trim()).filter(Boolean);
+      if (items.length === 0) {
+        throw new ExportCliError(`Flag ${flag} requires at least one non-empty item`, 2);
+      }
+      return items;
+    };
+    const idx = { i: 0 };
+    for (; idx.i < argv.length; idx.i++) {
+      const raw = argv[idx.i];
+      if (raw === '-h' || raw === '--help') {
         opts.help = true;
-      } else if (arg === '--check') {
+        continue;
+      }
+      if (raw === '--check') {
         opts.check = true;
-      } else if (arg === '--no-clean') {
+        continue;
+      }
+      if (raw === '--no-clean') {
         opts.clean = false;
-      } else if (arg === '--target' && argv[i + 1]) {
-        opts.targetRoot = path.resolve(argv[++i]);
-      } else if (arg === '--source' && argv[i + 1]) {
-        opts.sourceRoot = path.resolve(argv[++i]);
-      } else if (arg === '--clients' && argv[i + 1]) {
-        opts.clients = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
-      } else if (arg === '--skills' && argv[i + 1]) {
-        opts.skills = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
+        continue;
+      }
+      const eqIdx = raw.indexOf('=');
+      const flag = eqIdx === -1 ? raw : raw.slice(0, eqIdx);
+      const inline = eqIdx === -1 ? undefined : raw.slice(eqIdx + 1);
+      if (flag === '--target') {
+        opts.targetRoot = path.resolve(takeOpt('--target', inline, idx));
+      } else if (flag === '--source') {
+        opts.sourceRoot = path.resolve(takeOpt('--source', inline, idx));
+      } else if (flag === '--clients') {
+        opts.clients = parseCsv('--clients', takeOpt('--clients', inline, idx));
+      } else if (flag === '--skills') {
+        opts.skills = parseCsv('--skills', takeOpt('--skills', inline, idx));
       } else {
-        throw new ExportCliError(`Unknown argument: ${arg}`, 2);
+        throw new ExportCliError(`Unknown argument: ${raw}`, 2);
       }
     }
     if (opts.help) {
@@ -264,8 +311,16 @@ export function runExportCli(
   }
 }
 
-const isMain =
-  process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
-if (isMain) {
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    const self = fs.realpathSync(fileURLToPath(import.meta.url));
+    const entry = fs.realpathSync(path.resolve(process.argv[1]));
+    return process.platform === 'win32' ? self.toLowerCase() === entry.toLowerCase() : self === entry;
+  } catch {
+    return false;
+  }
+}
+if (isMainModule()) {
   process.exitCode = runExportCli();
 }

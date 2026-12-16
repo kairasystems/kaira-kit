@@ -46,7 +46,8 @@ function readVersion() {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(SELF_SCRIPTS_DIR, '../package.json'), 'utf8'));
     if (typeof pkg?.version === 'string' && pkg.version.trim()) return pkg.version.trim();
   } catch (err) {
-    if (err && err.code !== 'ENOENT') return '2.3.0';
+    if (err && err.code === 'ENOENT') return '2.3.0';
+    throw err;
   }
   return '2.3.0';
 }
@@ -93,7 +94,9 @@ function parseArgs(argv) {
   };
   const takeVal = (flag, inline, idxRef) => {
     const val = inline !== undefined ? inline : argv[++idxRef.i];
-    if (val === undefined || val === '') bail(`missing value for ${flag}`);
+    if (val === undefined || val === '' || (inline === undefined && val.startsWith('--'))) {
+      bail(`missing value for ${flag}`);
+    }
     return val;
   };
   const idx = { i: 2 };
@@ -231,20 +234,37 @@ function isBroadIgnorePattern(tokens) {
 }
 
 function loadSingleIgnoreFile(top, relFile) {
-  const ignoreFile = path.join(top, relFile);
-  let stat;
-  try {
-    stat = fs.lstatSync(ignoreFile);
-  } catch {
-    return { matchers: [], broadLines: [], invalidReason: null };
+  const topReal = fs.realpathSync(top);
+  const parts = relFile.split(/[\\/]+/).filter(Boolean);
+  let cur = topReal;
+  let stat = null;
+  for (let idx = 0; idx < parts.length; idx++) {
+    cur = path.join(cur, parts[idx]);
+    try {
+      stat = fs.lstatSync(cur);
+    } catch (err) {
+      if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) {
+        return { matchers: [], broadLines: [], invalidReason: null };
+      }
+      return { matchers: [], broadLines: [], invalidReason: `${relFile} (${err.code || err.message})` };
+    }
+    if (stat.isSymbolicLink()) {
+      return { matchers: [], broadLines: [], invalidReason: `${relFile} (traverses symbolic link)` };
+    }
   }
-  if (stat.isSymbolicLink() || !stat.isFile()) {
+  if (!stat || !stat.isFile()) {
     return { matchers: [], broadLines: [], invalidReason: `${relFile} (must be a regular non-symlink file)` };
+  }
+  const realFile = fs.realpathSync(cur);
+  const relFromTop = path.relative(topReal, realFile);
+  if (!relFromTop || relFromTop === '..' || relFromTop.startsWith(`..${path.sep}`) || path.isAbsolute(relFromTop)) {
+    return { matchers: [], broadLines: [], invalidReason: `${relFile} (escapes repository root)` };
   }
   if (stat.size > 64 * 1024) {
     return { matchers: [], broadLines: [], invalidReason: `${relFile} (exceeds 64 KiB)` };
   }
-  const lines = fs.readFileSync(ignoreFile, 'utf8').split(/\r?\n/);
+  const raw = fs.readFileSync(realFile, 'utf8');
+  const lines = (raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw).split(/\r?\n/);
   const matchers = [];
   const broadLines = [];
   for (let i = 0; i < lines.length; i++) {
@@ -285,16 +305,19 @@ function assertContainedOutPath(top, outRel) {
   }
   const parts = rel.split(path.sep);
   let cur = topReal;
-  for (const part of parts) {
-    cur = path.join(cur, part);
+  for (let idx = 0; idx < parts.length; idx++) {
+    cur = path.join(cur, parts[idx]);
     try {
       const st = fs.lstatSync(cur);
       if (st.isSymbolicLink()) {
         bail(`--out path traverses symbolic link: ${outRel}`);
       }
+      if (idx === parts.length - 1 && st.isDirectory()) {
+        bail(`--out path points to an existing directory: ${outRel}`);
+      }
     } catch (err) {
       if (err && err.code === 'ENOENT') break;
-      throw err;
+      bail(`cannot inspect --out path ${outRel}: ${err.code || err.message}`);
     }
   }
   return absTarget;
@@ -514,14 +537,14 @@ for (const relRaw of untrackedRaw.split('\0')) {
   if (stat.isSymbolicLink() || !stat.isFile()) continue;
   if (stat.size > 1024 * 1024) {
     if (!BINARY_EXT_RX.test(rel)) {
-      unscannedUntracked.push(`${rel} (exceeds 1 MiB)`);
+      unscannedUntracked.push({ file: rel, detail: `${rel} (exceeds 1 MiB)` });
     }
     continue;
   }
   const buf = fs.readFileSync(full);
   if (buf.includes(0)) {
     if (!BINARY_EXT_RX.test(rel)) {
-      unscannedUntracked.push(`${rel} (contains NUL byte)`);
+      unscannedUntracked.push({ file: rel, detail: `${rel} (contains NUL byte)` });
     }
     continue;
   }
@@ -562,8 +585,7 @@ for (const entry of broadIgnoreLines) {
   flag('broad-constraintsignore', `${entry.file}:${entry.line}`, entry.file, entry.line);
 }
 for (const entry of unscannedUntracked) {
-  const filePart = entry.split(' (')[0];
-  flag('unscanned-untracked-file', entry, filePart, 1);
+  flag('unscanned-untracked-file', entry.detail, entry.file, 1);
 }
 for (const rel of unscannedBinaryDiff) {
   flag('unscanned-binary-diff', `${rel} (binary diff omitted)`, rel, 1);
@@ -869,8 +891,12 @@ const rendered =
 
 if (cliOpts.out) {
   const outAbs = assertContainedOutPath(top, cliOpts.out);
-  fs.mkdirSync(path.dirname(outAbs), { recursive: true });
-  fs.writeFileSync(outAbs, `${rendered}\n`, 'utf8');
+  try {
+    fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+    fs.writeFileSync(outAbs, `${rendered}\n`, 'utf8');
+  } catch (err) {
+    bail(`failed to write --out ${cliOpts.out}: ${err.code || err.message}`);
+  }
 } else if (cliOpts.format === 'text' && exitCode !== 0) {
   process.stderr.write(`${rendered}\n`);
 } else {

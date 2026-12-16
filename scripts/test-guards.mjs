@@ -1056,7 +1056,6 @@ const readmeRaw = fs.readFileSync(path.join(PLUGIN_ROOT, 'README.md'), 'utf8');
 assert.ok(!readmeRaw.includes('gpt-6.2-astra'), 'Stale gpt-6.2-astra found in README.md');
 passed++;
 
-// Phase 2A Ecosystem Suite: SARIF 2.1.0, kaira-spoke/v1, .kaira/ignore, export-skills, ADR-0001 brand
 const capRes = spawnSync(process.execPath, [FLOOR_GUARD, '--capabilities'], { encoding: 'utf8' });
 assert.equal(capRes.status, 0, 'floor-guard --capabilities must exit 0');
 const capPayload = JSON.parse(capRes.stdout);
