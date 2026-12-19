@@ -502,6 +502,13 @@ for (const [preset, provider, model, effort, cmd] of presetExpectations) {
   } else {
     assert.ok(plan.args.includes('--sandbox'));
     assert.ok(plan.args.includes('--disable-slash-commands'));
+    const settingsIdx = plan.args.indexOf('--settings');
+    assert.ok(settingsIdx !== -1, `Expected --settings read-only deny rules for ${preset}`);
+    const settings = JSON.parse(plan.args[settingsIdx + 1]);
+    assert.ok(Array.isArray(settings?.permissions?.deny));
+    for (const rule of ['write_file(*)', 'edit_file(*)', 'command(*)']) {
+      assert.ok(settings.permissions.deny.includes(rule), `Expected deny rule ${rule} for ${preset}`);
+    }
   }
   passed++;
 }
@@ -596,7 +603,32 @@ try {
   fs.writeFileSync(imgFile, Buffer.from([137, 80, 78, 71]));
   const visual = runSecondOpinion('--preset', 'visual', '--image', imgFile, '--prompt', 'Check UI', '--dry-run');
   assert.equal(visual.status, 0, `Visual preset should accept --image: ${visual.stderr}`);
-  assert.ok(JSON.parse(visual.stdout).args.includes(imgFile));
+  const visualPlan = JSON.parse(visual.stdout);
+  assert.ok(visualPlan.args.includes(imgFile));
+  assert.deepEqual(visualPlan.preflight, [
+    { kind: 'image', flag: '--image', path: path.resolve(imgFile), bytes: 4, status: 'ok' },
+  ]);
+  passed++;
+
+  const promptFile = path.join(tmpSO, 'prompt.txt');
+  fs.writeFileSync(promptFile, 'Review target.');
+  const pfPlanRes = runSecondOpinion('--preset', 'fast', '--prompt-file', promptFile, '--file', bigFile, '--dry-run');
+  assert.equal(pfPlanRes.status, 0, `Expected preflight dry-run 0: ${pfPlanRes.stderr}`);
+  const pfPlan = JSON.parse(pfPlanRes.stdout);
+  assert.deepEqual(pfPlan.preflight, [
+    { kind: 'text', flag: '--prompt-file', path: path.resolve(promptFile), bytes: 14, status: 'ok' },
+    { kind: 'text', flag: '--file', path: path.resolve(bigFile), bytes: 20000, status: 'ok' },
+  ]);
+  passed++;
+
+  const missingFile = runSecondOpinion('--preset', 'fast', '--file', path.join(tmpSO, 'missing.txt'), '--dry-run');
+  assert.notEqual(missingFile.status, 0);
+  assert.match(missingFile.stderr, /Preflight failed: --file not found/);
+  passed++;
+
+  const missingPromptFile = runSecondOpinion('--preset', 'fast', '--prompt-file', path.join(tmpSO, 'missing-prompt.txt'), '--dry-run');
+  assert.notEqual(missingPromptFile.status, 0);
+  assert.match(missingPromptFile.stderr, /Preflight failed: --prompt-file not found/);
   passed++;
 
   const claudeImg = runSecondOpinion('--preset', 'claude-fast', '--image', imgFile, '--prompt', 'Check UI', '--dry-run');

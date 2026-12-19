@@ -460,22 +460,44 @@ function main() {
     fail('--image attachments are supported on Codex presets (use --preset visual with gpt-6.1-terra).');
   }
 
-  for (const imgPath of opts.images) {
-    const resolved = path.resolve(opts.cwd, imgPath);
-    let lstat;
-    try {
-      lstat = fs.lstatSync(resolved);
-    } catch {
-      fail(`Attached --image not found: ${resolved}`);
-    }
-    if (lstat.isSymbolicLink() || !lstat.isFile()) {
-      fail(`Attached --image must be a regular non-symlink file: ${resolved}`);
-    }
-  }
+  const AGY_READ_ONLY_SETTINGS = JSON.stringify({
+    permissions: { deny: ['write_file(*)', 'edit_file(*)', 'command(*)'] },
+  });
+
+  const buildPreflightInventory = (inputOpts, limitBytes) => {
+    const entries = [];
+    const checkOne = (flag, kind, rawPath, enforceMaxBytes) => {
+      const resolved = path.resolve(inputOpts.cwd, rawPath);
+      let lstat;
+      try {
+        lstat = fs.lstatSync(resolved);
+      } catch {
+        fail(`Preflight failed: ${flag} not found: ${resolved}`);
+      }
+      if (lstat.isSymbolicLink() || !lstat.isFile()) {
+        fail(`Preflight failed: ${flag} must be a regular non-symlink file: ${resolved}`);
+      }
+      try {
+        fs.accessSync(resolved, fs.constants.R_OK);
+      } catch {
+        fail(`Preflight failed: ${flag} is not readable: ${resolved}`);
+      }
+      if (enforceMaxBytes && lstat.size > limitBytes) {
+        fail(`Preflight failed: ${flag} exceeds input cap (${lstat.size} > ${limitBytes} bytes): ${resolved}`);
+      }
+      entries.push({ kind, flag, path: resolved, bytes: lstat.size, status: 'ok' });
+    };
+    if (inputOpts.promptFile) checkOne('--prompt-file', 'text', inputOpts.promptFile, true);
+    for (const filePath of inputOpts.files) checkOne('--file', 'text', filePath, true);
+    for (const imgPath of inputOpts.images) checkOne('--image', 'image', imgPath, false);
+    return entries;
+  };
 
   const timeoutSec = opts.timeout ?? (provider === 'claude' ? 90 : 180);
   const maxBytes = opts.maxBytes ?? (provider === 'claude' ? 16384 : 262144);
   const maxInputFileBytes = Math.max(maxBytes * 2, 1024 * 1024);
+
+  const preflight = buildPreflightInventory(opts, maxInputFileBytes);
 
   let customPrompt = opts.prompt || '';
   if (opts.promptFile) {
@@ -557,6 +579,8 @@ function main() {
         resolvedModel,
         '--sandbox',
         '--disable-slash-commands',
+        '--settings',
+        AGY_READ_ONLY_SETTINGS,
         '--print-timeout',
         `${timeoutSec}s`,
         '-p',
@@ -581,6 +605,7 @@ function main() {
       timeoutSec,
       maxBytes,
       payloadBytes,
+      preflight,
     };
     process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
     process.exit(0);

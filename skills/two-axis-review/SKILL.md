@@ -14,7 +14,8 @@ disable-model-invocation: true
 3. **Locate sources:**
    - **Standards:** `CODING_STANDARDS.md`, `CONTRIBUTING.md`, or repo style docs (else [coding-standards-template.md](../../references/coding-standards-template.md)).
    - **Spec:** Originating spec/ticket (`docs/designs/*.md`, issue ref in commits, `.scratch/`, or ask user; else `"No spec available"`).
-4. **Spawn reviewers in parallel (`Model="inherit"`):**
+4. **Input Preflight & Verification:** Before dispatching reviewers, inventory every target diff/file path, standards doc, spec path, and attachment (`text`/`image`/`attachment`). Verify readability on disk, halt immediately with an actionable error if any required input is absent or unreadable, and record a 1-line preflight summary at the top of the review output.
+5. **Spawn reviewers in parallel (`Model="inherit"`):**
    - `invoke_subagent(TypeName="kaira-standards-reviewer")`: pass diff/untracked commands, commit list, and standards paths.
    - `invoke_subagent(TypeName="kaira-spec-reviewer")`: pass diff/untracked commands, commit list, and spec path/contents.
    - If the diff touches FFI/native bridges or registries/loaders/schemas, enforce the executed evidence gates in [boundary-gates.md](../../references/boundary-gates.md) before passing Spec.
@@ -22,7 +23,7 @@ disable-model-invocation: true
    - *Optional Axis 3 (high-risk PRs):* Run [second-opinion.mjs](../../scripts/second-opinion.mjs) (`--preset diff --base <fixed-point>`, or `--preset claude-fast` if `<= 16 KiB`).
 
 ## Output
-Strictly separated sections: `## Floor Guard`, `## Standards`, `## Spec`, optional `## Cross-Family`.
+Strictly separated sections: 1-line `Preflight:` summary, then `## Floor Guard`, `## Standards`, `## Spec`, optional `## Cross-Family`.
 - Cap visible findings to top 5 per axis by `Freq x Impact` (`+N more` retained).
 - Close resolved items with explicit triage: `Accept (<file/commit>)`, `Reject (<1-line reason>)`, or `Defer (<follow-up>)`.
 - End with a 1-line summary per axis.

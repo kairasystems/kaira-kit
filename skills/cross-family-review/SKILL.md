@@ -10,7 +10,7 @@ Always invoke [second-opinion.mjs](../../scripts/second-opinion.mjs) (read-only,
 
 ## Preset Discovery (Single Source of Truth)
 - Run `node "<path-to-kaira-kit>/scripts/second-opinion.mjs" --help` for current presets, models, and flags.
-- Run `--dry-run` before spending quota on deep or Claude calls to verify resolved model, effort, and payload bytes.
+- Run `--dry-run` before spending quota on deep or Claude calls to verify resolved model, effort, payload bytes, and `preflight` input inventory (halt on missing/unreadable inputs).
 
 ## Escalation Ladder (Cheapest Signal First)
 - `triage`: ultra-cheap bulk read-only sanity checks.
@@ -23,4 +23,4 @@ Always invoke [second-opinion.mjs](../../scripts/second-opinion.mjs) (read-only,
 ## Hard Rules
 - **No `--effort ultra`:** Blocked by default to prevent runaway sub-delegation quota burn.
 - **Surgical Claude payloads:** Extract ONLY the contract + target file/diff (`<= 16 KiB`); use Codex `diff` for large diffs.
-- **Read-only reconciliation:** Never edit from second-opinion calls. Classify findings (`Valid + actionable` / `Trade-off` / `Noise`), then apply and verify fixes in the primary Gemini session.
+- **Read-only reconciliation:** Never edit from second-opinion calls (`agy` enforces read-only isolation via `--sandbox --disable-slash-commands --settings '{"permissions":{"deny":["write_file(*)","edit_file(*)","command(*)"]}}'` — empirically verified on `agy 1.4.12`, where `--sandbox` alone did not block writes and `--disable-slash-commands` disables `--mode plan`). Classify findings (`Valid + actionable` / `Trade-off` / `Noise`), then apply and verify fixes in the primary Gemini session.
