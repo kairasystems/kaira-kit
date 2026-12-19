@@ -1350,4 +1350,224 @@ for (const [relSvg, polarity] of requiredBrandSvgs) {
 }
 passed++;
 
+// T2-2: Version Parity, #Anchor Slugs, Strict YAML Scalars, Artifact Paths & Secret-Redaction Contract
+function stripFencedCode(md) {
+  const out = [];
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+  for (const line of md.split(/\r?\n/)) {
+    const m = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (!inFence && m) {
+      inFence = true;
+      fenceChar = m[1][0];
+      fenceLen = m[1].length;
+      continue;
+    }
+    if (inFence) {
+      const closeRx = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
+      if (closeRx.test(line)) {
+        inFence = false;
+      }
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+function githubSlug(heading) {
+  return heading
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_~]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/ /g, '-');
+}
+
+function collectHeadingSlugs(md) {
+  const body = stripFencedCode(md);
+  const slugs = new Set();
+  const counts = new Map();
+  for (const line of body.split(/\r?\n/)) {
+    const m = line.match(/^#{1,6}\s+(.+?)\s*#*\s*$/);
+    if (!m) continue;
+    const base = githubSlug(m[1]);
+    if (!base) continue;
+    const prev = counts.get(base) || 0;
+    counts.set(base, prev + 1);
+    slugs.add(prev === 0 ? base : `${base}-${prev}`);
+  }
+  return slugs;
+}
+
+function validateFrontmatterYaml(raw, label, expectedName) {
+  const errors = [];
+  const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!fmMatch) return [`${label}: missing YAML frontmatter block`];
+  const seenKeys = new Set();
+  const parsed = {};
+  for (const [idx, line] of fmMatch[1].split(/\r?\n/).entries()) {
+    const lineNo = idx + 1;
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (line.includes('\t')) {
+      errors.push(`${label}:${lineNo}: tab indentation in frontmatter`);
+      continue;
+    }
+    const kv = line.match(/^([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*)|$)/);
+    if (!kv) {
+      errors.push(`${label}:${lineNo}: malformed frontmatter entry "${line}"`);
+      continue;
+    }
+    const [, key, rawVal = ''] = kv;
+    if (seenKeys.has(key)) {
+      errors.push(`${label}:${lineNo}: duplicate frontmatter key "${key}"`);
+      continue;
+    }
+    seenKeys.add(key);
+    const val = rawVal.trim();
+    if (!val) {
+      errors.push(`${label}:${lineNo}: empty frontmatter scalar for "${key}"`);
+      continue;
+    }
+    if (val.startsWith('"')) {
+      if (!val.endsWith('"') || val.length < 2) {
+        errors.push(`${label}:${lineNo}: unclosed double-quoted scalar for "${key}"`);
+        continue;
+      }
+      parsed[key] = val.slice(1, -1);
+    } else if (val.startsWith("'")) {
+      if (!val.endsWith("'") || val.length < 2) {
+        errors.push(`${label}:${lineNo}: unclosed single-quoted scalar for "${key}"`);
+        continue;
+      }
+      parsed[key] = val.slice(1, -1);
+    } else {
+      if (/^[{}[\]*&!|>%@`]/.test(val) || /:\s/.test(val)) {
+        errors.push(`${label}:${lineNo}: unquoted YAML-sensitive scalar for "${key}"`);
+        continue;
+      }
+      parsed[key] = val;
+    }
+  }
+  if (expectedName && parsed.name !== expectedName) {
+    errors.push(`${label}: frontmatter name "${parsed.name}" does not match "${expectedName}"`);
+  }
+  if (!parsed.description) {
+    errors.push(`${label}: missing description scalar`);
+  }
+  return errors;
+}
+
+const ALLOWED_DOCS_SUBDIRS = new Set(['adr', 'designs', 'evals', 'explanation', 'maps', 'plans']);
+const ALLOWED_MEMORY_FILES = new Set(['handoff.md', 'failures.jsonl', '*']);
+
+function findArtifactPathErrors(md, label) {
+  const errors = [];
+  const body = stripFencedCode(md);
+  for (const m of body.matchAll(/\.agent-memory\/([A-Za-z0-9._*-]+)/g)) {
+    if (!ALLOWED_MEMORY_FILES.has(m[1])) {
+      errors.push(`${label}: non-canonical artifact path .agent-memory/${m[1]}`);
+    }
+  }
+  for (const m of body.matchAll(/\bdocs\/([a-z0-9_-]+)\//g)) {
+    if (!ALLOWED_DOCS_SUBDIRS.has(m[1])) {
+      errors.push(`${label}: non-canonical artifact dir docs/${m[1]}/`);
+    }
+  }
+  return errors;
+}
+
+function findUnredactedSecretCliErrors(md, label) {
+  const errors = [];
+  const rx = /\bgitleaks\s+(?:detect|protect|dir|stdin|git)\b[^\n`]*/gi;
+  for (const m of md.matchAll(rx)) {
+    if (!/--redact\b/i.test(m[0])) {
+      errors.push(`${label}: documented gitleaks command missing --redact`);
+    }
+  }
+  return errors;
+}
+
+// Version parity (plugin.json === package.json)
+{
+  const pluginJson = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'plugin.json'), 'utf8'));
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'package.json'), 'utf8'));
+  const semverRx = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+  assert.match(pluginJson.version, semverRx, 'plugin.json version must be semver');
+  assert.equal(pluginJson.version, pkgJson.version, `Version mismatch: plugin.json (${pluginJson.version}) !== package.json (${pkgJson.version})`);
+  passed++;
+}
+
+// Strict YAML frontmatter check on all skills & agents (+ negative self-tests)
+{
+  for (const entry of skillEntries) {
+    const raw = fs.readFileSync(path.join(skillsDir, entry.name, 'SKILL.md'), 'utf8');
+    const errs = validateFrontmatterYaml(raw, `skills/${entry.name}/SKILL.md`, entry.name);
+    assert.deepEqual(errs, [], errs.join('\n'));
+  }
+  for (const file of fs.readdirSync(agentsDir).filter((f) => f.endsWith('.md'))) {
+    const raw = fs.readFileSync(path.join(agentsDir, file), 'utf8');
+    const errs = validateFrontmatterYaml(raw, `agents/${file}`, file.replace(/\.md$/, ''));
+    assert.deepEqual(errs, [], errs.join('\n'));
+  }
+  assert.ok(validateFrontmatterYaml('---\nname: x\ndescription: a: b\n---\n', 'neg1', 'x').length > 0);
+  assert.ok(validateFrontmatterYaml('---\nname: x\nname: y\ndescription: "ok"\n---\n', 'neg2', 'x').length > 0);
+  assert.ok(validateFrontmatterYaml('---\nname: x\ndescription: "unclosed\n---\n', 'neg3', 'x').length > 0);
+  passed++;
+}
+
+// Markdown links, #heading-anchor slugs, artifact paths & secret-redaction snippets (+ negative self-tests)
+{
+  const mdFiles = [path.join(PLUGIN_ROOT, 'README.md')];
+  for (const dir of ['skills', 'agents', 'references', 'docs']) {
+    const absDir = path.join(PLUGIN_ROOT, dir);
+    if (!fs.existsSync(absDir)) continue;
+    for (const rel of fs.readdirSync(absDir, { recursive: true })) {
+      if (String(rel).endsWith('.md')) mdFiles.push(path.join(absDir, String(rel)));
+    }
+  }
+  const slugCache = new Map();
+  const getSlugs = (absPath) => {
+    if (!slugCache.has(absPath)) {
+      slugCache.set(absPath, collectHeadingSlugs(fs.readFileSync(absPath, 'utf8')));
+    }
+    return slugCache.get(absPath);
+  };
+  for (const absFile of mdFiles) {
+    const relLabel = path.relative(PLUGIN_ROOT, absFile).replace(/\\/g, '/');
+    const raw = fs.readFileSync(absFile, 'utf8');
+    const body = stripFencedCode(raw);
+    for (const m of body.matchAll(mdLinkRx)) {
+      const target = m[1].trim();
+      if (/^(?:https?:|mailto:)/.test(target) || target.includes('<') || target.includes('>')) continue;
+      const hashIdx = target.indexOf('#');
+      const filePart = hashIdx === -1 ? target : target.slice(0, hashIdx);
+      const anchor = hashIdx === -1 ? '' : target.slice(hashIdx + 1).toLowerCase();
+      const resolved = filePart ? path.resolve(path.dirname(absFile), filePart) : absFile;
+      assert.ok(fs.existsSync(resolved), `Broken relative link "${target}" in ${relLabel}`);
+      if (anchor && resolved.endsWith('.md')) {
+        const slugs = getSlugs(resolved);
+        assert.ok(slugs.has(anchor), `Broken anchor "#${anchor}" in ${relLabel} -> ${target}`);
+      }
+    }
+    if (relLabel.startsWith('skills/') || relLabel.startsWith('agents/') || relLabel.startsWith('references/')) {
+      const artErrs = findArtifactPathErrors(raw, relLabel);
+      assert.deepEqual(artErrs, [], artErrs.join('\n'));
+    }
+    const secErrs = findUnredactedSecretCliErrors(raw, relLabel);
+    assert.deepEqual(secErrs, [], secErrs.join('\n'));
+  }
+  assert.equal(collectHeadingSlugs('# Alpha\n## Alpha\n## Beta: One!\n```md\n# Fake\n```').has('alpha-1'), true);
+  assert.equal(collectHeadingSlugs('# Alpha\n```md\n# Fake\n```').has('fake'), false);
+  assert.equal(collectHeadingSlugs('## Beta: One!').has('beta-one'), true);
+  assert.ok(findArtifactPathErrors('Write to docs/scratchpad/x.md', 'neg').length > 0);
+  assert.ok(findArtifactPathErrors('Save .agent-memory/state.json', 'neg').length > 0);
+  assert.ok(findUnredactedSecretCliErrors('Run `gitleaks detect --source .`', 'neg').length > 0);
+  assert.equal(findUnredactedSecretCliErrors('Run `gitleaks detect --source . --redact`', 'ok').length, 0);
+  passed++;
+}
+
 console.log(`test-guards: ${passed}/${passed} assertions passed`);
