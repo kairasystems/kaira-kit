@@ -1056,4 +1056,34 @@ const readmeRaw = fs.readFileSync(path.join(PLUGIN_ROOT, 'README.md'), 'utf8');
 assert.ok(!readmeRaw.includes('gpt-6.2-astra'), 'Stale gpt-6.2-astra found in README.md');
 passed++;
 
+// Brand Contract Suite (ADR-0001: Dual-Polarity Branded House, 0px, zero banned hexes)
+const BANNED_BRAND_HEX_RX = /(?:(?:#|%23)(?:00ff9d|22d3ee|a78bfa|10b981|38bdf8)(?![0-9a-f]))/i;
+assert.match(readmeRaw, /<picture>[\s\S]*prefers-color-scheme:\s*dark[\s\S]*github-header-dark\.svg[\s\S]*prefers-color-scheme:\s*light[\s\S]*github-header-light\.svg[\s\S]*<\/picture>/i, 'README.md must render dual-theme <picture> GitHub header');
+assert.doesNotMatch(readmeRaw, BANNED_BRAND_HEX_RX, 'README.md contains banned neon/off-palette brand hex');
+assert.doesNotMatch(readmeRaw, /brightgreen\.svg/i, 'README.md must not use legacy brightgreen shields badge');
+
+const requiredBrandSvgs = [
+  ['assets/logo.svg', 'daylight'],
+  ['assets/github-header-light.svg', 'daylight'],
+  ['assets/github-header-dark.svg', 'inverted'],
+  ['assets/mark-light.svg', 'daylight'],
+  ['assets/mark-dark.svg', 'inverted'],
+];
+for (const [relSvg, polarity] of requiredBrandSvgs) {
+  const absSvg = path.join(PLUGIN_ROOT, relSvg);
+  assert.ok(fs.existsSync(absSvg), `Missing brand SVG: ${relSvg}`);
+  const svg = fs.readFileSync(absSvg, 'utf8').trim();
+  assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), `${relSvg} must be a complete <svg> document`);
+  assert.doesNotMatch(svg, BANNED_BRAND_HEX_RX, `${relSvg} contains banned brand hex`);
+  assert.doesNotMatch(svg, /drop-shadow|filter\s*=|rx\s*=\s*["'][1-9]/i, `${relSvg} violates zero-shadow / 0px corner rule`);
+  const unescapedAmp = svg.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g, '');
+  assert.equal(unescapedAmp.includes('&'), false, `${relSvg} contains unescaped '&'`);
+  if (polarity === 'inverted') {
+    assert.ok(svg.includes('#0F172A') && svg.includes('#60A5FA'), `${relSvg} (inverted) must use #0F172A and #60A5FA`);
+  } else {
+    assert.ok(svg.includes('#F7F9FB') && svg.includes('#003580'), `${relSvg} (daylight) must use #F7F9FB and #003580`);
+  }
+}
+passed++;
+
 console.log(`test-guards: ${passed}/${passed} assertions passed`);
