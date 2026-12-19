@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "minAccuracy": 0.9,
+  "minScore": 0.08,
+  "maxCollision": 0.45,
+  "cases": [
+    {
+      "id": "cg-constraints-setup",
+      "expected": "constraints-guard",
+      "prompt": "Set up a CONSTRAINTS.md file for this repo and verify coverage thresholds."
+    },
+    {
+      "id": "cg-floor-guard-inline",
+      "expected": "constraints-guard",
+      "prompt": "Run floor-guard on this pasted diff to catch loosened thresholds, skipped tests, or silenced type-checker suppressions."
+    },
+    {
+      "id": "cg-official-docs",
+      "expected": "constraints-guard",
+      "prompt": "Verify this framework API call against official docs before we ship."
+    },
+    {
+      "id": "cg-stubs-audit",
+      "expected": "constraints-guard",
+      "prompt": "Check this inline code for shortcuts, stubs, and silenced linter suppressions."
+    },
+    {
+      "id": "dl-flaky-test",
+      "expected": "diagnose-loop",
+      "prompt": "This integration test flakes intermittently in CI — need a failing repro before guessing."
+    },
+    {
+      "id": "dl-crash-trace",
+      "expected": "diagnose-loop",
+      "prompt": "Debug this crash stack trace pasted inline and isolate the root cause."
+    },
+    {
+      "id": "dl-perf-regression",
+      "expected": "diagnose-loop",
+      "prompt": "We have a sudden perf regression on checkout; run a debugging loop with a minimal repro."
+    },
+    {
+      "id": "dl-test-failure",
+      "expected": "diagnose-loop",
+      "prompt": "Investigate why these unit test failures started happening after yesterday's merge."
+    },
+    {
+      "id": "di-billing-change",
+      "expected": "doubt-interrogate",
+      "prompt": "This billing and quota filter change is high-stakes — run adversarial verification and live data checks."
+    },
+    {
+      "id": "di-blind-doubt-plan",
+      "expected": "doubt-interrogate",
+      "prompt": "Give me blind doubt and an uncertain decisions audit on this architecture plan."
+    },
+    {
+      "id": "di-executed-interrogation",
+      "expected": "doubt-interrogate",
+      "prompt": "Interrogate this high-stakes API diff pasted inline with executed repro checks."
+    },
+    {
+      "id": "di-pricing-default",
+      "expected": "doubt-interrogate",
+      "prompt": "Verify our high-stakes default pricing filter change before rollout."
+    },
+    {
+      "id": "ts-new-feature",
+      "expected": "tdd-seams",
+      "prompt": "Build this new invoice export feature using vertical-slice red-green TDD."
+    },
+    {
+      "id": "ts-deep-module",
+      "expected": "tdd-seams",
+      "prompt": "Design a deep module with clean seams and implement the behavior changes with tests."
+    },
+    {
+      "id": "ts-logic-change-inline",
+      "expected": "tdd-seams",
+      "prompt": "Implementing new retry logic and behavior changes for this pasted snippet using red-green tests."
+    },
+    {
+      "id": "ts-seam-tests",
+      "expected": "tdd-seams",
+      "prompt": "Add tests at agreed seams and build out the next vertical slice."
+    },
+    {
+      "id": "neg-weather",
+      "expected": null,
+      "prompt": "What is the capital of Finland and the current weather?"
+    },
+    {
+      "id": "neg-translate",
+      "expected": null,
+      "prompt": "Translate this marketing slogan into Swedish and Spanish."
+    }
+  ]
+}

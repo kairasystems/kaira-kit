@@ -1570,4 +1570,42 @@ function findUnredactedSecretCliErrors(md, label) {
   passed++;
 }
 
+// T2-3: Zero-dependency Tier 2 routing & collision eval
+{
+  const er = await import(new URL('./eval-routing.mjs', import.meta.url).href);
+  const autoSkills = er.loadAutoSkills(skillsDir);
+  assert.equal(autoSkills.length, 4, 'Expected exactly 4 model-invocable skills');
+
+  const routingRes = spawnSync(process.execPath, [path.join(__dirname, 'eval-routing.mjs'), '--json'], {
+    encoding: 'utf8',
+  });
+  assert.equal(routingRes.status, 0, `eval-routing.mjs failed: ${routingRes.stderr || routingRes.stdout}`);
+  const routingJson = JSON.parse(routingRes.stdout);
+  assert.equal(routingJson.schemaVersion, 1);
+  assert.equal(routingJson.ok, true);
+  assert.equal(routingJson.collisions.length, 0);
+  assert.ok(routingJson.accuracy >= routingJson.minAccuracy);
+
+  // Negative self-test: colliding descriptions and misroute must fail ok
+  const colliding = er.evaluateRouting(
+    [
+      { name: 'alpha', description: 'Verify high-stakes billing API filter diffs and live data checks.' },
+      { name: 'beta', description: 'Verify high-stakes billing API filter diffs and live data checks.' },
+    ],
+    { minAccuracy: 0.9, minScore: 0.08, maxCollision: 0.45, cases: [{ id: 'c1', expected: 'alpha', prompt: 'billing filter' }] }
+  );
+  assert.equal(colliding.ok, false);
+  assert.equal(colliding.collisions.length, 1);
+
+  const misrouted = er.evaluateRouting(autoSkills, {
+    minAccuracy: 1,
+    minScore: 0.08,
+    maxCollision: 0.45,
+    cases: [{ id: 'bad', expected: 'tdd-seams', prompt: 'Debug this crash stack trace with a failing repro.' }],
+  });
+  assert.equal(misrouted.ok, false);
+  assert.equal(misrouted.failures.length, 1);
+  passed++;
+}
+
 console.log(`test-guards: ${passed}/${passed} assertions passed`);
