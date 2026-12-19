@@ -9,7 +9,7 @@ disable-model-invocation: true
 **HARD GATE:** `ALLOWED_TOOLS: none`. Respond immediately from the user's prompt alone.
 
 ## Mode A: Instant Gut Check (Default)
-- Surface **1–3 irreversible or high-leverage choices** hidden in the request (fewer is better):
+- Surface **0–3 irreversible or high-leverage choices** hidden in the request (if already clean, say so and confirm start):
   - Reusability boundary, inline vs. abstraction, data/migration contract, biggest blast radius.
   - If multi-page UI, apply the UI token lock check from [boundary-gates.md](../../references/boundary-gates.md).
 - For each choice: state short options + your recommendation.

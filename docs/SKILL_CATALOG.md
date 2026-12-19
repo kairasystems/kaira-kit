@@ -201,7 +201,7 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
 | [`kaira-spec-reviewer`](../agents/kaira-spec-reviewer.md) | `/two-axis-review` | Axis 2 review against spec/ticket acceptance criteria |
 | [`kaira-inventive-catalyst`](../agents/kaira-inventive-catalyst.md) | `/horizon-map`, `/grill-domain` | TRIZ zero-context critic for breaking architectural deadlocks |
 
-### 5 Zero-Dependency Node.js `>= 20` Scripts (`scripts/`)
+### 6 Zero-Dependency Node.js `>= 20` Scripts (`scripts/`)
 
 ```bash
 # 1. Anti-cheating diff gate (suppressions, stubs, .skip, deleted assertions, loosened CONSTRAINTS.md, user home paths)
@@ -213,7 +213,7 @@ node scripts/second-opinion.mjs --preset diff --base main --dry-run
 # 3. Validate & inspect optional .agent-memory/failures.jsonl logs across local projects
 node scripts/memory-audit.mjs --roots /path/to/projects
 
-# 4. Run full guard, hook & skill-integrity self-test suite (171 assertions)
+# 4. Run full guard, hook & skill-integrity self-test suite (175 assertions)
 node scripts/test-guards.mjs
 ```
 

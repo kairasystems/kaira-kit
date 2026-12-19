@@ -33,3 +33,22 @@ Then continue immediately with: <next exact slice or phase>.
 ```
 
 3. **Recover on drift:** If the post-compact 3-line echo drops any invariant or file path, tell the user to run `/rewind` before making edits.
+
+## Cross-Harness / Teammate Handoff Template (`.agent-memory/handoff.md`)
+
+Use this when switching harness, workspace, or teammate mid-phase. Record **state, not action replay**; link artifacts instead of pasting bodies; redact all secrets as `<REDACTED>`. Never commit `.agent-memory/`.
+
+```markdown
+# Session Handoff — `<repo>`
+
+Updated: YYYY-MM-DDTHH:MMZ
+> Verify branch, PR, issue, and test state against live code/git before acting.
+
+1. **Goal & Out of Scope:** <1–2 lines + explicit exclusions>
+2. **Current State:** `DONE | PARTIAL | NOT STARTED` — branch `<name>` @ `<sha>`, dirty/clean status, last passing/failing check command.
+3. **Key Decisions & ADRs:** <links to docs/adr/, GLOSSARY.md, or locked choices>
+4. **Traps & Dead Ends:** <1 line each: failed approaches NOT to retry and why>
+5. **Relevant Files & Commands:** <file paths, key symbols, and exact verify/repro commands>
+6. **Open Work:** <ordered remaining items with blockers/dependencies>
+7. **First Action:** Read every listed file, verify claims against live code/git, then continue with <exact next step>.
+```
