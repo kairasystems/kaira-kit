@@ -201,7 +201,7 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
 | [`kaira-spec-reviewer`](../agents/kaira-spec-reviewer.md) | `/two-axis-review` | Axis 2 review against spec/ticket acceptance criteria |
 | [`kaira-inventive-catalyst`](../agents/kaira-inventive-catalyst.md) | `/horizon-map`, `/grill-domain` | TRIZ zero-context critic for breaking architectural deadlocks |
 
-### 6 Zero-Dependency Node.js `>= 20` Scripts (`scripts/`)
+### 9 Zero-Dependency Node.js `>= 20` Scripts (`scripts/`)
 
 ```bash
 # 1. Anti-cheating diff gate (suppressions, stubs, .skip, deleted assertions, loosened CONSTRAINTS.md, user home paths)
@@ -210,10 +210,17 @@ node scripts/floor-guard.mjs --base main
 # 2. Cross-family second opinion (dry-run inspects exact model, flags, and payload bytes)
 node scripts/second-opinion.mjs --preset diff --base main --dry-run
 
-# 3. Validate & inspect optional .agent-memory/failures.jsonl logs across local projects
+# 3. Validate & inspect optional .agent-memory/failures.jsonl logs (blocks confounded promotions)
 node scripts/memory-audit.mjs --roots /path/to/projects
 
-# 4. Run full guard, hook & skill-integrity self-test suite (175 assertions)
+# 4. External scanner JSON threshold gate (semgrep / axe / generic; fails closed on 0 scanned or errors)
+node scripts/quality-gate.mjs --input report.json --json
+
+# 5. Tier 2 routing & collision eval + offline recall / stale-hash scorer
+node scripts/eval-routing.mjs --json
+node scripts/eval-score.mjs --fixtures fixtures.json --json
+
+# 6. Run full guard, hook & skill-integrity self-test suite (222 assertions)
 node scripts/test-guards.mjs
 ```
 

@@ -26,6 +26,7 @@ disable-model-invocation: true
    - Project-specific fix -> project `CONSTRAINTS.md` / `CODING_STANDARDS.md` / CI.
    - Narrow domain check (FFI, schema, UI, parser, sim) -> [boundary-gates.md](../../references/boundary-gates.md).
    - Global `kaira-kit` skill -> ONLY with `>= 1` stale/no-op line deleted per line added.
+   - **Attribution gate:** Never promote `failures.jsonl` rows marked `"attribution": "confounded"` until isolated with an unconfounded repro.
 
 ## Output & Wait
 Present **Accepted Candidates** (severity + traced moment + exact target), **Rejected / No-Op**, and **Backlog** (`KEEP_BASE` valid). Wait for approval; after promotion, set `"promoted": true` on source `failures.jsonl` rows.

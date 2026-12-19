@@ -17,6 +17,7 @@ const MAX_FAILURE_FILE_BYTES = 2 * 1024 * 1024;
 const VALID_SEVERITIES = new Set(['low', 'medium', 'high', 'critical']);
 const TARGET_SLUG_RX = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const VALID_STATUSES = new Set(['open', 'resolved']);
+const VALID_ATTRIBUTIONS = new Set(['verified', 'confounded', 'unverified']);
 const REQUIRED_NON_EMPTY_STRINGS = [
   'id',
   'date',
@@ -206,6 +207,9 @@ function validateRow(row, seenIds) {
   if (typeof row.promoted !== 'boolean') {
     rowErrors.push('field "promoted" must be a boolean');
   }
+  if (row.attribution !== undefined && !VALID_ATTRIBUTIONS.has(row.attribution)) {
+    rowErrors.push(`invalid attribution "${String(row.attribution)}" (expected verified|confounded|unverified)`);
+  }
   if (typeof row.id === 'string' && row.id.trim()) {
     if (seenIds.has(row.id)) {
       rowErrors.push(`duplicate id "${row.id}"`);
@@ -227,6 +231,7 @@ function main() {
 
   let totalRows = 0;
   let unpromotedCount = 0;
+  let confoundedCount = 0;
   const errors = [];
   const items = [];
 
@@ -274,6 +279,9 @@ function main() {
 
       if (opts.target && row.kit_target !== opts.target) continue;
       if (!row.promoted) unpromotedCount++;
+      const attribution = row.attribution ?? 'unverified';
+      const blockedPromotion = attribution === 'confounded' && !row.promoted;
+      if (blockedPromotion) confoundedCount++;
       if (!opts.all && row.promoted) continue;
 
       items.push({
@@ -288,6 +296,8 @@ function main() {
         skill_or_check: row.skill_or_check,
         status: row.status,
         promoted: row.promoted,
+        attribution,
+        blockedPromotion,
         symptom: row.symptom,
         improvement_idea: row.improvement_idea,
       });
@@ -309,6 +319,7 @@ function main() {
           filesScanned: files.length,
           totalRows,
           unpromotedCount,
+          confoundedCount,
           errors,
           items,
         },
@@ -319,6 +330,7 @@ function main() {
   } else {
     process.stdout.write(
       `memory-audit: scanned ${files.length} file(s), ${totalRows} row(s), ${unpromotedCount} unpromoted` +
+        (confoundedCount > 0 ? `, ${confoundedCount} confounded` : '') +
         (opts.target ? ` (target=${opts.target})` : '') +
         '\n'
     );
@@ -327,8 +339,9 @@ function main() {
       const safeId = sanitizeTerminalText(item.id);
       const safeSkill = sanitizeTerminalText(item.skill_or_check);
       const safeIdea = sanitizeTerminalText(item.improvement_idea);
+      const attrTag = item.blockedPromotion ? ' [CONFOUNDED: do not promote]' : '';
       process.stdout.write(
-        `  [${item.kit_target}|${item.provenance}] ${safeProject}#${safeId} (${item.severity}, ${item.status}, promoted=${item.promoted}): ${safeSkill} -> ${safeIdea}\n`
+        `  [${item.kit_target}|${item.provenance}] ${safeProject}#${safeId} (${item.severity}, ${item.status}, promoted=${item.promoted}, attribution=${item.attribution})${attrTag}: ${safeSkill} -> ${safeIdea}\n`
       );
     }
     for (const err of errors) {

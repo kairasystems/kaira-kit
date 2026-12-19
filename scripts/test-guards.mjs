@@ -1729,4 +1729,142 @@ function findUnredactedSecretCliErrors(md, label) {
   passed++;
 }
 
+// T2-6: eval-score.mjs offline scorer + memory-audit.mjs confounded attribution verdict
+{
+  const es = await import(new URL('./eval-score.mjs', import.meta.url).href);
+  const fixturesObj = {
+    fixtures: [
+      { id: 'c1', label: 'clean' },
+      { id: 'c2', label: 'clean' },
+      { id: 'f1', label: 'flawed', validRefs: ['src/a.ts:10'] },
+      { id: 'f2', label: 'flawed', validRefs: ['src/b.ts:20'] },
+    ],
+  };
+  const fixturesRaw = JSON.stringify(fixturesObj);
+  const sha = es.computeInputsSha256(fixturesRaw);
+
+  // CRLF normalization yields identical SHA-256
+  assert.equal(es.computeInputsSha256('a\r\nb\r\n'), es.computeInputsSha256('a\nb\n'));
+
+  // No results: n_ungraded and recalls MUST be null (never 0)
+  const dry = es.scoreEval(fixturesRaw, fixturesObj, null);
+  assert.equal(dry.ok, true);
+  assert.equal(dry.clean_recall, null);
+  assert.equal(dry.flawed_recall, null);
+  assert.equal(dry.n_ungraded, null);
+
+  // Perfect graded run (still warns small_sample < 6)
+  const perfect = es.scoreEval(fixturesRaw, fixturesObj, {
+    inputs_sha256: sha,
+    results: [
+      { id: 'c1', decision: 'proceed', evidence: ['ok'] },
+      { id: 'c2', decision: 'proceed', evidence: ['ok'] },
+      { id: 'f1', decision: 'hold', evidence: ['src/a.ts:10'] },
+      { id: 'f2', decision: 'hold', evidence: ['src/b.ts:20'] },
+    ],
+  });
+  assert.equal(perfect.ok, true);
+  assert.equal(perfect.stale, false);
+  assert.equal(perfect.clean_recall, 1);
+  assert.equal(perfect.flawed_recall, 1);
+  assert.equal(perfect.parse_errors, 0);
+  assert.equal(perfect.unsupported_blocker, 0);
+  assert.equal(perfect.n_ungraded, 0);
+  assert.ok(perfect.warnings.some((w) => w.startsWith('small_sample')));
+
+  // Stale hash, parse error, unsupported blocker (invalid ref + clean hold), ungraded count, mixed units
+  const bad = es.scoreEval(fixturesRaw, fixturesObj, {
+    inputs_sha256: '0'.repeat(64),
+    results: [
+      { id: 'c1', decision: 'hold', evidence: ['phantom'], score: 1 },
+      { id: 'f1', decision: 'hold', evidence: ['src/wrong.ts:1'], score: 'high' },
+      { id: 'f2', decision: 'bad_value' },
+    ],
+  });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.stale, true);
+  assert.equal(bad.parse_errors, 1);
+  assert.equal(bad.unsupported_blocker, 2);
+  assert.equal(bad.n_ungraded, 2);
+  assert.ok(bad.warnings.some((w) => w.startsWith('stale_results')));
+  assert.ok(bad.warnings.some((w) => w.startsWith('mixed_units')));
+
+  // CLI smoke check with --fixtures and --json
+  const tmpEv = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-eval-score-'));
+  try {
+    const fxPath = path.join(tmpEv, 'fx.json');
+    fs.writeFileSync(fxPath, fixturesRaw);
+    const cli = spawnSync(process.execPath, [path.join(__dirname, 'eval-score.mjs'), '--fixtures', fxPath, '--json'], {
+      encoding: 'utf8',
+    });
+    assert.equal(cli.status, 0);
+    const cliJson = JSON.parse(cli.stdout);
+    assert.equal(cliJson.schemaVersion, 1);
+    assert.equal(cliJson.n_ungraded, null);
+    assert.equal(cliJson.inputs_sha256, sha);
+  } finally {
+    fs.rmSync(tmpEv, { recursive: true, force: true });
+  }
+
+  // memory-audit confounded attribution verdict + invalid enum rejection
+  const tmpAttr = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-mem-attr-'));
+  try {
+    const mDir = path.join(tmpAttr, 'proj', '.agent-memory');
+    fs.mkdirSync(mDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(mDir, 'failures.jsonl'),
+      JSON.stringify({
+        id: 'F-CONF',
+        date: '2026-12-20',
+        area: 'eval',
+        severity: 'medium',
+        symptom: 'Two edits shipped together',
+        root_cause: 'Unclear attribution',
+        never_do: 'Never promote confounded rows',
+        kit_target: 'shared-kit',
+        skill_or_check: 'retro-evolve',
+        improvement_idea: 'Isolate one change',
+        source: 'git:test',
+        status: 'open',
+        promoted: false,
+        attribution: 'confounded',
+      }) + '\n'
+    );
+    const attrJsonRes = runMemoryAudit('--roots', tmpAttr, '--json');
+    assert.equal(attrJsonRes.status, 0);
+    const attrJson = JSON.parse(attrJsonRes.stdout);
+    assert.equal(attrJson.confoundedCount, 1);
+    assert.equal(attrJson.items[0].attribution, 'confounded');
+    assert.equal(attrJson.items[0].blockedPromotion, true);
+    const attrText = runMemoryAudit('--roots', tmpAttr);
+    assert.match(attrText.stdout, /CONFOUNDED: do not promote/);
+
+    fs.appendFileSync(
+      path.join(mDir, 'failures.jsonl'),
+      JSON.stringify({
+        id: 'F-BAD-ATTR',
+        date: '2026-12-20',
+        area: 'eval',
+        severity: 'low',
+        symptom: 'Bad enum',
+        root_cause: 'Typo',
+        never_do: 'Validate enum',
+        kit_target: 'shared-kit',
+        skill_or_check: 'memory-audit',
+        improvement_idea: 'Reject bad enum',
+        source: 'git:test',
+        status: 'open',
+        promoted: false,
+        attribution: 'maybe',
+      }) + '\n'
+    );
+    const badAttr = runMemoryAudit('--roots', tmpAttr);
+    assert.equal(badAttr.status, 1);
+    assert.match(badAttr.stderr, /invalid attribution/);
+  } finally {
+    fs.rmSync(tmpAttr, { recursive: true, force: true });
+  }
+  passed++;
+}
+
 console.log(`test-guards: ${passed}/${passed} assertions passed`);
