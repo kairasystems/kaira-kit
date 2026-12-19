@@ -133,6 +133,22 @@ const bypassMutationCorpus = [
   ['root-rm', 'rm -rf /./'],
   ['root-rm', 'rm -rf /../'],
   ['disk-wipe', 'dd if=/dev/zero of=\\\\.\\PhysicalDrive0'],
+  ['local-git-wipe', 'git reset --hard'],
+  ['local-git-wipe', 'git -C repo reset --hard HEAD~1'],
+  ['local-git-wipe', 'git "reset" "--hard"'],
+  ['local-git-wipe', 'git clean -fd'],
+  ['local-git-wipe', 'git clean -fdx'],
+  ['local-git-wipe', 'git clean --force -d'],
+  ['local-git-wipe', 'git checkout -- .'],
+  ['local-git-wipe', 'git checkout .'],
+  ['local-git-wipe', 'git checkout HEAD -- .'],
+  ['local-git-wipe', 'git restore .'],
+  ['local-git-wipe', 'git restore --worktree .'],
+  ['local-git-wipe', 'git restore -SW .'],
+  ['local-git-wipe', 'git restore -s HEAD -- .'],
+  ['local-git-wipe', 'git branch -D feat/unmerged'],
+  ['local-git-wipe', 'git branch -df feat/unmerged'],
+  ['local-git-wipe', 'git branch --delete --force feat/unmerged'],
 ];
 
 for (const [ruleId, cmd] of bypassMutationCorpus) {
@@ -160,6 +176,19 @@ const falsePositiveAllowlist = [
   'powershell -NoProfile "Get-ChildItem C:\\dev"',
   'echo ok 2>&1',
   'git push --force main feat/wip',
+  'git reset --soft HEAD~1',
+  'git reset --mixed HEAD',
+  'git clean -n',
+  'git clean -fdn',
+  'git clean --dry-run --force',
+  'git checkout main',
+  'git checkout -b feat/new',
+  'git checkout -- src/app.ts',
+  'git restore src/app.ts',
+  'git restore --staged .',
+  'git branch -d feat/merged',
+  'git branch -vv',
+  'git commit -m "docs: block git reset --hard and git clean -fd"',
 ];
 
 for (const cmd of falsePositiveAllowlist) {

@@ -88,6 +88,16 @@ function isShortFlagWithChar(tok, targetLower) {
   return found;
 }
 
+function hasShortFlagExact(tok, ch) {
+  if (!tok || tok.length < 2 || tok[0] !== '-' || tok[1] === '-') return false;
+  if (!/^[A-Za-z]+$/.test(tok.slice(1))) return false;
+  return tok.slice(1).includes(ch);
+}
+
+function isWorktreeDot(tok) {
+  return tok === '.' || tok === './' || tok === '.\\' || tok === ':/';
+}
+
 function findMatchedDelimiters(str) {
   const matched = new Uint8Array(str.length);
   const stack = [];
@@ -800,6 +810,101 @@ function evaluateStage(stageRaw, argv) {
         return {
           id: 'force-push-protected',
           why: 'force-pushing or deleting a protected branch (main/master/prod)',
+        };
+      }
+    } else if (args[subIdx] === 'reset') {
+      const resetArgs = args.slice(subIdx + 1);
+      for (const a of resetArgs) {
+        if (a === '--') break;
+        if (a === '--hard') {
+          return {
+            id: 'local-git-wipe',
+            why: 'git reset --hard discards uncommitted working-tree and index changes',
+          };
+        }
+      }
+    } else if (args[subIdx] === 'clean') {
+      const cleanArgs = args.slice(subIdx + 1);
+      let hasForce = false;
+      let hasDryRun = false;
+      for (const a of cleanArgs) {
+        if (a === '--') break;
+        if (a === '--dry-run' || hasShortFlagExact(a, 'n')) hasDryRun = true;
+        if (a === '--force' || hasShortFlagExact(a, 'f')) hasForce = true;
+      }
+      if (hasForce && !hasDryRun) {
+        return {
+          id: 'local-git-wipe',
+          why: 'git clean -f permanently deletes untracked files',
+        };
+      }
+    } else if (args[subIdx] === 'checkout') {
+      const coArgs = args.slice(subIdx + 1);
+      const targets = [];
+      let afterDashDash = false;
+      for (let i = 0; i < coArgs.length; i++) {
+        const a = coArgs[i];
+        if (!afterDashDash && a === '--') {
+          afterDashDash = true;
+          continue;
+        }
+        if (!afterDashDash && a.startsWith('-')) {
+          if (a === '-b' || a === '-B' || a === '--orphan' || a === '--conflict' || a === '--pathspec-from-file' || a === '-U' || a === '--unified') {
+            i++;
+          }
+          continue;
+        }
+        targets.push(a);
+      }
+      if (targets.some(isWorktreeDot)) {
+        return {
+          id: 'local-git-wipe',
+          why: 'git checkout . discards all unstaged changes in the working tree',
+        };
+      }
+    } else if (args[subIdx] === 'restore') {
+      const rsArgs = args.slice(subIdx + 1);
+      let hasStaged = false;
+      let hasWorktree = false;
+      const targets = [];
+      let afterDashDash = false;
+      for (let i = 0; i < rsArgs.length; i++) {
+        const a = rsArgs[i];
+        if (!afterDashDash && a === '--') {
+          afterDashDash = true;
+          continue;
+        }
+        if (!afterDashDash && a.startsWith('-')) {
+          if (a === '--staged' || hasShortFlagExact(a, 'S')) hasStaged = true;
+          if (a === '--worktree' || hasShortFlagExact(a, 'W')) hasWorktree = true;
+          if (a === '-s' || a === '--source' || a === '--conflict' || a === '--pathspec-from-file') {
+            i++;
+          }
+          continue;
+        }
+        targets.push(a);
+      }
+      if ((!hasStaged || hasWorktree) && targets.some(isWorktreeDot)) {
+        return {
+          id: 'local-git-wipe',
+          why: 'git restore . discards all unstaged changes in the working tree',
+        };
+      }
+    } else if (args[subIdx] === 'branch') {
+      const brArgs = args.slice(subIdx + 1);
+      let hasUpperD = false;
+      let hasDelete = false;
+      let hasForce = false;
+      for (const a of brArgs) {
+        if (a === '--') break;
+        if (hasShortFlagExact(a, 'D')) hasUpperD = true;
+        if (a === '--delete' || hasShortFlagExact(a, 'd')) hasDelete = true;
+        if (a === '--force' || hasShortFlagExact(a, 'f')) hasForce = true;
+      }
+      if (hasUpperD || (hasDelete && hasForce)) {
+        return {
+          id: 'local-git-wipe',
+          why: 'git branch -D force-deletes a branch even if unmerged',
         };
       }
     }
