@@ -1637,4 +1637,96 @@ function findUnredactedSecretCliErrors(md, label) {
   passed++;
 }
 
+// T2-5: --json schemaVersion:1 (errorKind + next[]) contracts & quality-gate.mjs
+{
+  const qg = await import(new URL('./quality-gate.mjs', import.meta.url).href);
+
+  // Semgrep clean, finding, scanner-error (infra), and 0-scanned (infra)
+  const sgClean = qg.evaluateQualityGate({ results: [], errors: [], paths: { scanned: ['a.ts'] } });
+  assert.equal(sgClean.ok, true);
+  assert.equal(sgClean.errorKind, null);
+  assert.equal(sgClean.exitCode, 0);
+
+  const sgHit = qg.evaluateQualityGate(
+    { results: [{ check_id: 'r1', extra: { severity: 'ERROR' } }], errors: [], paths: { scanned: ['a.ts'] } },
+    { maxFindings: 0, severities: new Set(['error']) }
+  );
+  assert.equal(sgHit.ok, false);
+  assert.equal(sgHit.errorKind, 'finding');
+  assert.equal(sgHit.exitCode, 1);
+
+  const sgErr = qg.evaluateQualityGate({ results: [], errors: [{ message: 'parse fail' }], paths: { scanned: ['a.ts'] } });
+  assert.equal(sgErr.ok, false);
+  assert.equal(sgErr.errorKind, 'infra');
+  assert.equal(sgErr.exitCode, 2);
+
+  const sgZero = qg.evaluateQualityGate({ results: [], errors: [], paths: { scanned: [] } });
+  assert.equal(sgZero.ok, false);
+  assert.equal(sgZero.errorKind, 'infra');
+  assert.equal(sgZero.exitCode, 2);
+
+  // Axe URL scheme validation + violation count
+  const axeBadUrl = qg.evaluateQualityGate({ url: 'file:///etc/passwd', passes: [{}], violations: [] });
+  assert.equal(axeBadUrl.ok, false);
+  assert.equal(axeBadUrl.errorKind, 'infra');
+
+  const axeHit = qg.evaluateQualityGate({
+    url: 'https://example.com',
+    passes: [{}],
+    violations: [{ id: 'color-contrast', impact: 'serious' }],
+    incomplete: [{}],
+  });
+  assert.equal(axeHit.ok, false);
+  assert.equal(axeHit.errorKind, 'finding');
+  assert.equal(axeHit.incompleteCount, 1);
+
+  // CLI empty stdin must fail closed as infra
+  const qgEmpty = spawnSync(process.execPath, [path.join(__dirname, 'quality-gate.mjs'), '--json'], {
+    input: '',
+    encoding: 'utf8',
+  });
+  assert.equal(qgEmpty.status, 2);
+  const qgEmptyJson = JSON.parse(qgEmpty.stdout);
+  assert.equal(qgEmptyJson.schemaVersion, 1);
+  assert.equal(qgEmptyJson.errorKind, 'infra');
+  assert.ok(Array.isArray(qgEmptyJson.next) && qgEmptyJson.next.length >= 1);
+
+  // floor-guard --json clean & infra
+  const fgClean = spawnSync(process.execPath, [FLOOR_GUARD, '--base', 'HEAD', '--cwd', PLUGIN_ROOT, '--json'], { encoding: 'utf8' });
+  const fgCleanJson = JSON.parse(fgClean.stdout);
+  assert.equal(fgCleanJson.schemaVersion, 1);
+  assert.equal(typeof fgCleanJson.ok, 'boolean');
+  assert.ok(Array.isArray(fgCleanJson.next));
+
+  const fgInfra = spawnSync(process.execPath, [FLOOR_GUARD, '--base', 'no-such-ref-xyz', '--cwd', PLUGIN_ROOT, '--json'], { encoding: 'utf8' });
+  assert.equal(fgInfra.status, 2);
+  assert.equal(JSON.parse(fgInfra.stdout).errorKind, 'infra');
+
+  // second-opinion --json on dry-run and infra failure
+  const soJsonDry = runSecondOpinion('--preset', 'diff', '--prompt', 'ok', '--dry-run', '--json');
+  assert.equal(soJsonDry.status, 0);
+  const soDry = JSON.parse(soJsonDry.stdout);
+  assert.equal(soDry.schemaVersion, 1);
+  assert.equal(soDry.ok, true);
+  assert.equal(soDry.errorKind, null);
+
+  const soJsonErr = runSecondOpinion('--preset', 'no-such-preset', '--prompt', 'ok', '--json');
+  assert.equal(soJsonErr.status, 2);
+  const soErr = JSON.parse(soJsonErr.stdout);
+  assert.equal(soErr.schemaVersion, 1);
+  assert.equal(soErr.ok, false);
+  assert.equal(soErr.errorKind, 'infra');
+  assert.ok(Array.isArray(soErr.next) && soErr.next.length >= 1);
+
+  // memory-audit --json schemaVersion: 1
+  const maJson = runMemoryAudit('--roots', PLUGIN_ROOT, '--json');
+  assert.equal(maJson.status, 0);
+  const maObj = JSON.parse(maJson.stdout);
+  assert.equal(maObj.schemaVersion, 1);
+  assert.equal(maObj.ok, true);
+  assert.equal(maObj.errorKind, null);
+  assert.ok(Array.isArray(maObj.next));
+  passed++;
+}
+
 console.log(`test-guards: ${passed}/${passed} assertions passed`);

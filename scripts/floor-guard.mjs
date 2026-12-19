@@ -20,18 +20,40 @@ const SELF_GUARD_FILES = new Set([
 function parseArgs(argv) {
   let base = null;
   let cwd = process.cwd();
+  let json = false;
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--base' && argv[i + 1]) {
       base = argv[++i];
     } else if (argv[i] === '--cwd' && argv[i + 1]) {
       cwd = argv[++i];
+    } else if (argv[i] === '--json') {
+      json = true;
     }
   }
-  return { base, cwd };
+  return { base, cwd, json };
 }
 
+const jsonModeGlobal = process.argv.includes('--json');
+
 function bail(msg) {
-  console.error(`floor-guard: ${msg}`);
+  if (jsonModeGlobal) {
+    console.log(
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          ok: false,
+          errorKind: 'infra',
+          error: msg,
+          findings: [],
+          next: [{ command: 'node scripts/floor-guard.mjs --base <ref> --json', why: 'Pass a valid git base ref inside a work tree', agent: 'safe' }],
+        },
+        null,
+        2
+      )
+    );
+  } else {
+    console.error(`floor-guard: ${msg}`);
+  }
   process.exit(2);
 }
 
@@ -154,7 +176,7 @@ function loadIgnoreMatchers(top) {
   return { matchers, broadLines, invalidReason: null };
 }
 
-const { base: argBase, cwd: argCwd } = parseArgs(process.argv);
+const { base: argBase, cwd: argCwd, json: argJson } = parseArgs(process.argv);
 const top = git(['rev-parse', '--show-toplevel'], argCwd)?.trim();
 if (!top) bail('not inside a git work tree');
 
@@ -583,8 +605,30 @@ for (const r of removedRules) {
 }
 
 if (findings.length === 0) {
-  console.log('floor-guard: clean');
+  if (argJson) {
+    console.log(JSON.stringify({ schemaVersion: 1, ok: true, errorKind: null, base: baseRef, findings: [], next: [] }, null, 2));
+  } else {
+    console.log('floor-guard: clean');
+  }
   process.exit(0);
+}
+
+if (argJson) {
+  console.log(
+    JSON.stringify(
+      {
+        schemaVersion: 1,
+        ok: false,
+        errorKind: 'finding',
+        base: baseRef,
+        findings,
+        next: [{ command: `node scripts/floor-guard.mjs --base ${baseRef} --json`, why: 'Re-run after fixing floor violations', agent: 'safe' }],
+      },
+      null,
+      2
+    )
+  );
+  process.exit(1);
 }
 
 console.error(`floor-guard: ${findings.length} floor violation(s):`);

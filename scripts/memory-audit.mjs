@@ -61,8 +61,16 @@ Options:
   -h, --help        Show this help`;
 }
 
+const jsonModeGlobal = process.argv.includes('--json');
+
 function failUsage(msg) {
-  process.stderr.write(`memory-audit: ${msg}\n`);
+  if (jsonModeGlobal) {
+    process.stdout.write(
+      `${JSON.stringify({ schemaVersion: 1, ok: false, errorKind: 'infra', error: msg, next: [] }, null, 2)}\n`
+    );
+  } else {
+    process.stderr.write(`memory-audit: ${msg}\n`);
+  }
   process.exit(2);
 }
 
@@ -287,8 +295,26 @@ function main() {
   }
 
   if (opts.json) {
+    const ok = errors.length === 0;
+    const next = ok
+      ? []
+      : [{ command: 'node scripts/memory-audit.mjs --json', why: 'Fix schema errors in failures.jsonl', agent: 'safe' }];
     process.stdout.write(
-      `${JSON.stringify({ filesScanned: files.length, totalRows, unpromotedCount, errors, items }, null, 2)}\n`
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          ok,
+          errorKind: ok ? null : 'finding',
+          next,
+          filesScanned: files.length,
+          totalRows,
+          unpromotedCount,
+          errors,
+          items,
+        },
+        null,
+        2
+      )}\n`
     );
   } else {
     process.stdout.write(

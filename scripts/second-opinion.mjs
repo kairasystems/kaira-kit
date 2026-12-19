@@ -162,6 +162,7 @@ Options:
   --timeout <sec>       Timeout in seconds (default: 180 codex, 90 claude)
   --max-bytes <n>       Payload byte limit (default: 16384 claude, 262144 codex)
   --out <path>          Also save final review text to <path>
+  --json                Emit structured JSON envelope (schemaVersion: 1)
   --dry-run             Print resolved command JSON without calling any model
   -h, --help            Show this help`;
 }
@@ -195,6 +196,7 @@ function parseArgs(argv, defaultCwd = process.cwd()) {
     timeout: null,
     maxBytes: null,
     out: null,
+    json: false,
     dryRun: false,
     help: false,
   };
@@ -263,6 +265,9 @@ function parseArgs(argv, defaultCwd = process.cwd()) {
       }
       case '--out':
         opts.out = next();
+        break;
+      case '--json':
+        opts.json = true;
         break;
       case '--dry-run':
         opts.dryRun = true;
@@ -524,6 +529,7 @@ export function runSecondOpinion(argv = process.argv.slice(2), deps = {}) {
   const baseCwd = deps.cwd || process.cwd();
   const writeStdout = deps.writeStdout || ((s) => process.stdout.write(s));
   const writeStderr = deps.writeStderr || ((s) => process.stderr.write(s));
+  const wantsJson = argv.includes('--json');
 
   try {
     const opts = parseArgs(argv, baseCwd);
@@ -700,24 +706,28 @@ export function runSecondOpinion(argv = process.argv.slice(2), deps = {}) {
     };
   };
 
-  if (opts.dryRun) {
-    const { command, args } = buildCommandArgs('<tmpOutFile>');
-    const plan = {
-      provider,
-      preset: opts.preset,
-      model: resolvedModel,
-      modelFamily,
-      effort,
-      mode: `${provider}-inline-read-only`,
-      allowTools: opts.allowTools,
-      command,
-      args: provider === 'claude' ? [...args.slice(0, -1), `<payload:${payloadBytes}B>`] : args,
-      cwd: opts.cwd,
-      timeoutSec,
-      maxBytes,
-      payloadBytes,
-      preflight,
-    };
+    if (opts.dryRun) {
+      const { command, args } = buildCommandArgs('<tmpOutFile>');
+      const plan = {
+        schemaVersion: 1,
+        ok: true,
+        errorKind: null,
+        next: [],
+        provider,
+        preset: opts.preset,
+        model: resolvedModel,
+        modelFamily,
+        effort,
+        mode: `${provider}-inline-read-only`,
+        allowTools: opts.allowTools,
+        command,
+        args: provider === 'claude' ? [...args.slice(0, -1), `<payload:${payloadBytes}B>`] : args,
+        cwd: opts.cwd,
+        timeoutSec,
+        maxBytes,
+        payloadBytes,
+        preflight,
+      };
       writeStdout(`${JSON.stringify(plan, null, 2)}\n`);
       return 0;
     }
@@ -810,14 +820,51 @@ export function runSecondOpinion(argv = process.argv.slice(2), deps = {}) {
         }
       }
 
-      writeStdout(`${finalText}\n`);
+      if (opts.json) {
+        writeStdout(
+          `${JSON.stringify(
+            {
+              schemaVersion: 1,
+              ok: true,
+              errorKind: null,
+              provider,
+              preset: opts.preset,
+              model: resolvedModel,
+              reportedModel: reportedModel || null,
+              reply: finalText,
+              next: [],
+            },
+            null,
+            2
+          )}\n`
+        );
+      } else {
+        writeStdout(`${finalText}\n`);
+      }
       return 0;
     } finally {
       cleanupTmp();
     }
   } catch (err) {
     if (err instanceof SecondOpinionError) {
-      writeStderr(`[second-opinion] ERROR: ${err.message}\n`);
+      if (wantsJson) {
+        writeStdout(
+          `${JSON.stringify(
+            {
+              schemaVersion: 1,
+              ok: false,
+              errorKind: 'infra',
+              exitCode: err.code,
+              error: err.message,
+              next: [{ command: 'node scripts/second-opinion.mjs --help', why: 'Check invocation flags, provider availability, or model selection', agent: 'safe' }],
+            },
+            null,
+            2
+          )}\n`
+        );
+      } else {
+        writeStderr(`[second-opinion] ERROR: ${err.message}\n`);
+      }
       return err.code;
     }
     throw err;
