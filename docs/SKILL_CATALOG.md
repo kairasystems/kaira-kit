@@ -106,7 +106,7 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
 
 ---
 
-## 4. Complete 13-Skill Reference
+## 4. Complete 15-Skill Reference
 
 ### Group A: User-Invoked Slash Skills (`disable-model-invocation: true`, 0 Background Token Cost)
 
@@ -117,10 +117,22 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
    - **Example:** `/kaira-router We need to add webhook signature verification without breaking existing consumers.`
 
 2. **`/before-building`** ([`SKILL.md`](../skills/before-building/SKILL.md))
-   - **When to use:** Raw concept before opening files — surfaces 1–3 consequential choices immediately (`0` tool calls), or runs `4x4` pure-judgment taste extraction.
+   - **When to use:** Raw concept before opening files — surfaces 1–3 consequential choices immediately (`0` tool calls), runs `4x4` pure-judgment taste extraction, or sharpens a draft prompt (Mode C `sharpen`).
    - **When to skip:** Requirements and boundaries are already written in an accepted spec.
    - **Chaining:** *Before* `/horizon-map` or `/grill-domain`.
    - **Example:** `/before-building 4x4 I want a CLI tool that validates API docs against OpenAPI specs.`
+
+3. **`/create-verify-harness`** ([`SKILL.md`](../skills/create-verify-harness/SKILL.md))
+   - **When to use:** Generating or auditing a project-local runnable verification harness (`Doctor`, `Launch`, `Drive`, `Evidence`, `Cleanup`) plus sibling `features/` map.
+   - **When to skip:** Pure libraries with no runtime server/CLI/UI journey beyond unit tests.
+   - **Chaining:** Run once during project setup, then `/create-verify-harness audit` after major runtime changes.
+   - **Example:** `/create-verify-harness Create a verification harness for this API and run one smoke pass.`
+
+4. **`/drift-report`** ([`SKILL.md`](../skills/drift-report/SKILL.md))
+   - **When to use:** Read-only forward & reverse audit comparing checked-in docs, ADRs, `GLOSSARY.md`, and `README.md` against `HEAD` with paired `Design:`/`Code:` citations.
+   - **When to skip:** Mid-implementation scratch edits before contracts stabilize.
+   - **Chaining:** Pre-release or post-refactor -> feed confirmed findings into doc edits or ADR updates.
+   - **Example:** `/drift-report Audit docs/ and README.md against HEAD without editing files.`
 
 3. **`/horizon-map`** ([`SKILL.md`](../skills/horizon-map/SKILL.md))
    - **When to use:** Multi-session initiatives with fog, competing problem shapes, or hard-to-reverse architecture. Resolves at most 1 decision ticket per session and hands off vertical slices.
@@ -185,10 +197,10 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
     - **Example:** `Follow diagnose-loop to isolate why worker-pool exits 1 under concurrent load.`
 
 13. **`doubt-interrogate`** ([`SKILL.md`](../skills/doubt-interrogate/SKILL.md))
-    - **When to use:** Adversarial verification (`doubt`, executed `interrogate`, `decisions`, or `risky-changes` evals) on high-stakes diffs, billing/quota logic, or contested designs.
+    - **When to use:** Adversarial verification (`doubt`, executed `interrogate`, `decisions`, `risky-changes` evals, Mode 5 `blast-radius` 5-rung proof ladder, and Mode 6 `ground`/brake valve) on high-stakes diffs, billing/quota logic, or contested designs.
     - **When to skip:** Low-risk local refactors.
     - **Chaining:** `doubt-interrogate` -> `/cross-family-review` -> `/two-axis-review`.
-    - **Example:** `Run doubt-interrogate in interrogate mode on src/billing/ and prove every finding with a command.`
+    - **Example:** `Run doubt-interrogate in blast-radius mode on src/billing/ and climb the proof ladder.`
 
 ---
 
@@ -224,8 +236,10 @@ node scripts/quality-gate.mjs --input report.json --json
 node scripts/eval-routing.mjs --json
 node scripts/eval-score.mjs --fixtures fixtures.json --json
 
-# 6. Run full guard, hook & skill-integrity self-test suite (222 assertions)
+# 6. Run full guard, hook & skill-integrity self-test suite (222+ assertions on Windows, +1 POSIX shim test on Linux/macOS)
 node scripts/test-guards.mjs
 ```
+
+All CLI scripts stay single-file zero-dependency ESM modules (`Node >= 20`) and accept optional `--json` (`schemaVersion: 1`, `ok`, `errorKind: "finding" | "infra"`, `next[]`). Run `--help` on any script for its exact flags and exit codes (`0` clean, `1` finding, `2` infra/usage; `second-opinion.mjs` also returns `3` on model mismatch and `124` on timeout).
 
 [`scripts/command-guard.mjs`](../scripts/command-guard.mjs) runs automatically via [`hooks.json`](../hooks.json) on `PreToolUse` (`run_command`) to block destructive shell commands, and [`scripts/context-nudge.mjs`](../scripts/context-nudge.mjs) runs on `PreInvocation` (`invocationNum === 0`) to show a zero-token `/compact` reminder when session transcripts cross size thresholds.

@@ -8,4 +8,4 @@ Only the latest release on `main` is actively supported with security updates.
 
 ## `kaira-kit` Scope Examples
 
-Include potential impact details relevant to `kaira-kit` when reporting privately (for example, `command-guard.mjs` bypass, secret leakage, or sandbox escape).
+Include potential impact details relevant to `kaira-kit` when reporting privately (for example, `command-guard.mjs` bypass, `floor-guard.mjs` suppression/escape, `second-opinion.mjs` env/symlink/model-check leakage, `memory-audit.mjs` or `context-nudge.mjs` traversal, or sandbox escape).

@@ -16,7 +16,7 @@ Use when evaluating changes to skills, prompts, agents, or routing rules. Run [e
 - **Read-request ≠ completed read:** Audit traces to confirm files claimed read actually completed with non-error output (distinguish opened files from always-on system-prompt text).
 - **No rubric leaks:** Strip grading rubrics from the worker sandbox.
 - **Record provenance:** Pin `inputs_sha256`, model ID, effort, and CLI version in `docs/evals/YYYY-MM-DD-<focus>.md`. Label older-hash results `"stale (from earlier version)"`.
-- **Never coerce missing grades:** Report `n_ungraded: null` when grading did not run, never `0`.
+- **Never coerce missing grades:** Report `n_ungraded: null` when grading did not run, never `0`. Note `eval-score.mjs` `ok: true` validates integrity only (fresh hash, `0` parse errors, `0` unsupported blockers) — compare `clean_recall`/`flawed_recall` directly against baseline.
 
 ## 4. Statistical Decision Gates (Comparative, Not Zero-Blocker)
 - **Exact sign test:** Require `>= 6` decisive non-tied pairs; target two-sided exact sign-test `p < 0.05` (e.g., `6/6` -> `p = 0.031`, `7/8` -> `p = 0.070` = inconclusive).

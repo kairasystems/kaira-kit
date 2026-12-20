@@ -5,6 +5,23 @@ All notable changes to `kaira-kit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Skills (zero-bg-token slash):** `skills/create-verify-harness/SKILL.md` (`Doctor/Launch/Drive/Evidence/Cleanup` + `features/` map + `audit`) and `skills/drift-report/SKILL.md` (read-only forward/reverse doc-vs-`HEAD` audit).
+- **Compact modes:** `doubt-interrogate` Modes 5 (`blast-radius`) & 6 (`ground`/brake) and `before-building` Mode C (`sharpen`).
+- **Agents:** `agents/kaira-comprehension-check.md` (*Paraphrase First*) and `agents/kaira-plan-reviewer.md` (zoom-out reuse + Zero-Decision Rule + `Create/Modify/Delete` allowlist).
+- **References:** `review-resolution.md`, `eval-protocol.md`, `deepening-and-design.md`, `pr-template.md`; expanded `boundary-gates.md`, `compaction-protocol.md` (7-slot handoff), `writing-for-agents.md`, and fixed `domain-modeling-guide.md` prototype branch note.
+- **Scripts & Evals:** `scripts/eval-routing.mjs` + `evals/routing.json` (Tier 2 TF-IDF routing/collision ratchet), `scripts/quality-gate.mjs` (`semgrep`/`axe`/generic JSON gate), `scripts/eval-score.mjs` (offline recall + `inputs_sha256` stale-hash scorer).
+
+### Changed
+- `scripts/second-opinion.mjs`: Hardened empty-reply failure, atomic `--out`, `ETIMEDOUT` (`124`) / signal failure reporting (no `status null`), provider-scoped env allowlist, SHA-256 anti-breakout fence delimiters, requested-vs-reported model check (`exit 3`), `10 MiB` `-o` read cap, junction-safe `isDirectRun`, and `--json` (`schemaVersion: 1`).
+- `scripts/command-guard.mjs`: Replaced ad-hoc git flag loops with value-aware `parseGitSubArgs`; added `local-git-wipe` (`reset --hard`/`--har`, `clean -f`, `checkout .`, `restore .`, `branch -D`/`-df`), `push -qd`, and `format C:\` rules.
+- `scripts/floor-guard.mjs` & `scripts/memory-audit.mjs`: Added `schemaVersion: 1` `--json` (`errorKind` + `next[]`) and `attribution: "confounded"` promotion gate (`retro-evolve` updated).
+- `scripts/test-guards.mjs`: Added version parity, `#anchor` slugs, strict YAML scalar, canonical artifact-path, and `gitleaks --redact` contract checks (plus regression coverage for all Tier 2–3 scripts).
+- `rules/AGENTS.md`: Tightened Law 7 (`Cause (or unknown)`, full prose override for irreversible/order-sensitive steps or `"normal mode"`/`"explain"`, preserve real uncertainty hedges).
+- `skills/horizon-map/SKILL.md`, `skills/constraints-guard/SKILL.md`, `agents/kaira-spec-reviewer.md`, `agents/kaira-standards-reviewer.md`: Applied Tier 1 evidence locks (`research` blocks `grill`, fog-empty prompt, opened-URL citations, uncited high-severity -> `UNASSESSABLE`).
+
 ## [2.2.0] - 2026-12-15
 
 ### Added

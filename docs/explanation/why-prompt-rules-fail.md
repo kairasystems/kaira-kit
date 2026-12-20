@@ -32,9 +32,9 @@ Adding stronger adjectives to a prompt (*"never skip tests"*, *"strictly forbidd
 1. parses input as JSON (with a `256 KiB` stdin cap—oversized payloads fail closed with `[oversized-command]`, while malformed/empty JSON fails open so broken hook plumbing does not lock out normal work),
 2. tokenizes quotes and escape sequences,
 3. recursively unwraps wrappers (`sudo`, `env`, `command`, `nohup`, `time`, `nice`, `exec`, `&`) and nested shells (`sh -c`, `bash -lc`, `cmd /c`, `powershell -Command`, `powershell -EncodedCommand`, `iex`, subshells, and pipes) with a bounded nesting depth, and
-4. evaluates structured `argv` rules targeting destructive actions (`root-rm`, `win-root-delete`, `force-push-protected`, `remote-history-wipe`, `destructive-sql`, `pipe-to-shell`, `fork-bomb`, `disk-wipe`, `nesting-depth-exceeded`).
+4. evaluates structured `argv` rules targeting destructive actions (`root-rm`, `win-root-delete`, `force-push-protected`, `remote-history-wipe`, `local-git-wipe`, `destructive-sql`, `pipe-to-shell`, `fork-bomb`, `disk-wipe`, `nesting-depth-exceeded`).
 
-Live output from `node scripts/command-guard.mjs` against four representative inputs (`v2.2.0`):
+Live output from `node scripts/command-guard.mjs` against five representative inputs (`v2.2.0`):
 
 ```text
 r'm' "-rf" "/"
@@ -60,9 +60,9 @@ The last example matters as much as the blocks: because the guard parses structu
 `floor-guard.mjs` runs at task end and in CI (`node scripts/floor-guard.mjs --base main`). It inspects the branch's committed, staged, unstaged, and untracked changes—and exits `1` **without printing offending line contents**, so secrets cannot accidentally leak into CI logs.
 
 It flags:
-- `[silenced-checker]` (`@ts-ignore`, `@ts-nocheck`, `@ts-expect-error`, `eslint-disable`, `biome-ignore`, `# noqa`, `# type: ignore`)
-- `[unfinished-work]` (stub throws, empty `catch {}`)
-- `[test-made-easier]` (`.skip`, skipped test markers)
+- `[silenced-checker]` (`@ts-ignore`, `@ts-nocheck`, `@ts-expect-error`, `eslint-disable`, `biome-ignore`, `oxlint-disable`, `# noqa`, `# type: ignore`, `istanbul ignore`, `c8 ignore`, `nosemgrep`, `gitleaks:allow`, `Stryker disable`)
+- `[unfinished-work]` (stub throws, `pass # stub`, `TODO`/`FIXME`, empty `catch {}`)
+- `[test-made-easier]` (`.skip`, `.only`, `.todo`, `xit(`, `xdescribe(`, `@pytest.mark.skip`, `@unittest.skip`, `t.Skip(`)
 - `[test-deleted]` and `[assertion-removed]` (deleted test files, test-to-non-test renames, stripped `expect`/`assert`/`should` lines)
 - `[rule-removed]`, `[rule-changed]`, `[threshold-removed]`, `[threshold-loosened]`, `[threshold-changed]`, `[new-exception]` inside `CONSTRAINTS.md` (including per-package `CONSTRAINTS.md` files)
 - `[broad-constraintsignore]` and `[invalid-constraintsignore]` so `.constraintsignore` cannot blanket-exempt tests or `CONSTRAINTS.md`
@@ -91,24 +91,24 @@ Zero source line contents printed. Five concrete rule IDs and locations. Exit co
 
 ## Verified Test Breakdown (`scripts/test-guards.mjs`)
 
-Precision matters when reporting guard coverage—the bypass mutation corpus belongs to **`command-guard.mjs`**, not `floor-guard.mjs`. Running `node scripts/test-guards.mjs` on `kaira-kit v2.2.0` outputs:
+Precision matters when reporting guard coverage—the bypass mutation corpus belongs to **`command-guard.mjs`**, not `floor-guard.mjs`. Running `node scripts/test-guards.mjs` on `kaira-kit` (`dev`, post-Tier 3 audit) outputs:
 
 ```text
-test-guards: 172/172 assertions passed
+test-guards: 232/232 assertions passed
 ```
 
-The exact composition in `scripts/test-guards.mjs` (verified on Windows) is:
+The exact composition in `scripts/test-guards.mjs` (verified on Windows; `+1` POSIX shim test on Linux/macOS = `233`) is:
 
 | Component | Test Group | Count |
 |---|---|---:|
 | `command-guard.mjs` | `baselineDenyCases` | 12 |
-| `command-guard.mjs` | `bypassMutationCorpus` | 77 |
-| `command-guard.mjs` | `falsePositiveAllowlist` | 17 |
+| `command-guard.mjs` | `bypassMutationCorpus` | 100 |
+| `command-guard.mjs` | `falsePositiveAllowlist` | 33 |
 | `command-guard.mjs` | Edge cases (stringified args, malformed/empty JSON, 20k-paren ReDoS bound, 300 KiB oversized cap) | 5 |
 | `floor-guard.mjs` | `runFloorGuard` ratchet & anti-cheat test invocations | 19 |
 | Brand contract | ADR-0001 README `<picture>`, SVG polarity, `0px`/zero-shadow & banned-hex suite | 1 |
-| Remaining scripts & plugin integrity | `second-opinion.mjs`, `memory-audit.mjs`, `context-nudge.mjs`, skill byte caps & relative links | 41 |
-| **Total verified assertions** | `node scripts/test-guards.mjs` | **172** |
+| Remaining scripts & plugin integrity | `second-opinion.mjs`, `memory-audit.mjs`, `context-nudge.mjs`, `quality-gate.mjs`, `eval-routing.mjs`, `eval-score.mjs`, version parity, `#anchor`/YAML/artifact/secret-redaction checks, skill byte caps & relative links | 62 |
+| **Total verified assertions** | `node scripts/test-guards.mjs` | **232** |
 
 ---
 
@@ -116,7 +116,7 @@ The exact composition in `scripts/test-guards.mjs` (verified on Windows) is:
 
 A second failure mode of prose rules is context bloat: dumping 30 KB of coding rules into every turn degrades compliance and wastes tokens.
 
-`kaira-kit` keeps always-on [`rules/AGENTS.md`](../../rules/AGENTS.md) static and small (~2.6 KB, 2,658 bytes). All `13` skills (`9` user-invoked with `disable-model-invocation: true`, `4` model-invoked on demand) and `4` fresh-context subagents load only when needed, while `command-guard.mjs` and `floor-guard.mjs` cost zero LLM tokens at runtime.
+`kaira-kit` keeps always-on [`rules/AGENTS.md`](../../rules/AGENTS.md) static and small (~2.8 KB, 2,812 bytes). All `15` skills (`11` user-invoked with `disable-model-invocation: true`, `4` model-invoked on demand) and `6` fresh-context subagents load only when needed, while `command-guard.mjs` and `floor-guard.mjs` cost zero LLM tokens at runtime.
 
 ---
 
@@ -138,7 +138,7 @@ Mechanical guards are a **floor**, not a security proof or a substitute for comp
 ```bash
 git clone https://github.com/kairasystems/kaira-kit.git
 cd kaira-kit
-npm test                                    # runs node scripts/test-guards.mjs (172/172 on Windows)
+npm test                                    # runs node scripts/test-guards.mjs (232/232 on Windows, 233 on POSIX)
 node scripts/floor-guard.mjs --base main    # run against any git branch
 ```
 
