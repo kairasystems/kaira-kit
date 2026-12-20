@@ -21,9 +21,15 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node-version }}
       - name: Run guard and runner test suite
         run: node scripts/test-guards.mjs
+      - name: Run routing evaluation suite
+        run: node scripts/eval-routing.mjs
+      - name: Run floor-guard on pull request diff
+        if: github.event_name == 'pull_request'
+        run: node scripts/floor-guard.mjs --base "${{ github.event.pull_request.base.sha }}"

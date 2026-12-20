@@ -898,6 +898,135 @@ function evaluateStage(stageRaw, argv) {
           why: 'git branch -D force-deletes a branch even if unmerged',
         };
       }
+    } else if (args[subIdx] === 'stash') {
+      const { positionals } = parseGitSubArgs(args.slice(subIdx + 1));
+      if (positionals[0] === 'drop' || positionals[0] === 'clear') {
+        return {
+          id: 'local-git-wipe',
+          why: 'git stash drop/clear permanently discards stashed changes',
+        };
+      }
+    }
+  }
+
+  if (exe === 'gh') {
+    const pos = [];
+    let gi = 0;
+    while (gi < args.length) {
+      const a = args[gi];
+      if (a === '--') {
+        pos.push(...args.slice(gi + 1));
+        break;
+      }
+      if (a.startsWith('-')) {
+        if (!a.includes('=') && (a === '-R' || a === '--repo' || a === '--hostname')) {
+          gi++;
+        }
+        gi++;
+        continue;
+      }
+      pos.push(a);
+      if (pos.length === 1 && a === 'api') {
+        const subArgs = args.slice(gi + 1);
+        let method = '';
+        let hasBody = false;
+        const endpoints = [];
+        for (let si = 0; si < subArgs.length; si++) {
+          const sa = subArgs[si];
+          if (sa === '--') {
+            endpoints.push(...subArgs.slice(si + 1));
+            break;
+          }
+          if (sa === '-X' || sa === '--method') {
+            if (si + 1 < subArgs.length) method = subArgs[++si];
+            continue;
+          }
+          if (sa.startsWith('--method=')) {
+            method = sa.slice('--method='.length);
+            continue;
+          }
+          if (sa.startsWith('-X') && sa.length > 2) {
+            method = sa.slice(2);
+            continue;
+          }
+          if (sa === '-f' || sa === '-F' || sa === '--field' || sa === '--raw-field' || sa === '--input') {
+            hasBody = true;
+            if (si + 1 < subArgs.length) si++;
+            continue;
+          }
+          if (
+            sa.startsWith('--field=') ||
+            sa.startsWith('--raw-field=') ||
+            sa.startsWith('--input=') ||
+            (sa.startsWith('-f') && sa.length > 2) ||
+            (sa.startsWith('-F') && sa.length > 2)
+          ) {
+            hasBody = true;
+            continue;
+          }
+          if (
+            sa === '-H' || sa === '--header' ||
+            sa === '-q' || sa === '--jq' ||
+            sa === '-t' || sa === '--template' ||
+            sa === '--hostname' || sa === '--cache' || sa === '--preview'
+          ) {
+            if (si + 1 < subArgs.length) si++;
+            continue;
+          }
+          if (sa.startsWith('-')) continue;
+          endpoints.push(sa);
+        }
+        const mutatesMergeEndpoint =
+          endpoints.some((ep) => /(?:^|\/)(?:merges|merge)(?:$|[/?#])/i.test(ep)) &&
+          ((method !== '' && method.toUpperCase() !== 'GET') || hasBody);
+        const mutatesMergeGraphql = hasBody && /\bmergePullRequest\b/.test(subArgs.join(' '));
+        if (mutatesMergeEndpoint || mutatesMergeGraphql) {
+          return {
+            id: 'remote-merge',
+            why: 'gh api merge endpoint or mutation merges code on the remote repository',
+          };
+        }
+        break;
+      }
+      gi++;
+    }
+    if (pos[0] === 'pr' && pos[1] === 'merge') {
+      return {
+        id: 'remote-merge',
+        why: 'gh pr merge merges a pull request on the remote repository',
+      };
+    }
+  }
+
+  if (exe === 'npm') {
+    const npmValueFlags = new Set([
+      '-w', '--workspace', '--prefix', '-C', '--registry', '--tag', '--otp',
+      '--access', '--cache', '--userconfig', '--loglevel',
+    ]);
+    let cmdToken = '';
+    let dryRun = false;
+    for (let ni = 0; ni < args.length; ni++) {
+      const a = args[ni];
+      if (a === '--') break;
+      if (a === '--dry-run' || a === '--dry-run=true') {
+        dryRun = true;
+        continue;
+      }
+      if (a === '--dry-run=false') {
+        dryRun = false;
+        continue;
+      }
+      if (a.startsWith('-')) {
+        if (!a.includes('=') && npmValueFlags.has(a)) ni++;
+        continue;
+      }
+      if (!cmdToken) cmdToken = a;
+    }
+    if (cmdToken === 'publish' && !dryRun) {
+      return {
+        id: 'package-publish',
+        why: 'npm publish releases a package irreversibly to a registry',
+      };
     }
   }
 

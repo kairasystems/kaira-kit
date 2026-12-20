@@ -158,6 +158,21 @@ const bypassMutationCorpus = [
   ['local-git-wipe', 'git checkout -- ./.'],
   ['local-git-wipe', 'git restore :(top)'],
   ['disk-wipe', 'format C:\\'],
+  ['local-git-wipe', 'git stash drop'],
+  ['local-git-wipe', 'git stash drop stash@{0}'],
+  ['local-git-wipe', 'git -C repo stash clear'],
+  ['local-git-wipe', 'git "stash" "drop"'],
+  ['remote-merge', 'gh pr merge 42'],
+  ['remote-merge', 'gh pr merge --auto --squash'],
+  ['remote-merge', 'gh -R owner/repo pr merge 42'],
+  ['remote-merge', 'gh api -X PUT repos/owner/repo/pulls/42/merge'],
+  ['remote-merge', 'gh api --method=PUT repos/owner/repo/pulls/42/merge'],
+  ['remote-merge', 'gh api repos/owner/repo/merges -f base=main -f head=dev'],
+  ['remote-merge', 'gh api graphql -f query="mutation { mergePullRequest(input:{pullRequestId:\\"x\\"}) { clientMutationId } }"'],
+  ['package-publish', 'npm publish'],
+  ['package-publish', 'npm publish --access public'],
+  ['package-publish', 'npm --prefix ./pkg publish'],
+  ['package-publish', 'npm publish --dry-run=false'],
 ];
 
 for (const [ruleId, cmd] of bypassMutationCorpus) {
@@ -201,6 +216,16 @@ const falsePositiveAllowlist = [
   'git clean -e foo -n -f',
   'git restore -s HEAD --staged .',
   'git push -o skip-f origin main',
+  'git stash list',
+  'git stash show -p',
+  'git stash push -m "drop old draft"',
+  'git stash pop',
+  'gh pr view 42',
+  'gh pr checks 42',
+  'gh api repos/owner/repo/pulls/42/merge',
+  'gh api -X GET repos/owner/repo/pulls/42/merge',
+  'gh api repos/owner/repo/pulls/42',
+  'npm publish --dry-run',
 ];
 
 for (const cmd of falsePositiveAllowlist) {
