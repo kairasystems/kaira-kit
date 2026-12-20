@@ -1,0 +1,47 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(/.env)",
+      "Read(.env)",
+      "Read(/.env.*)",
+      "Read(.env.*)",
+      "Read(*.pem)",
+      "Read(*.key)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/hooks.json)",
+      "Edit(/scripts/command-guard.mjs)",
+      "Edit(/scripts/floor-guard.mjs)",
+      "Edit(/scripts/test-guards.mjs)",
+      "Edit(/scripts/check.sh)",
+      "Edit(/.github/**)",
+      "Edit(/REVIEW.md)",
+      "Edit(/CLAUDE.md)",
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git stash drop)",
+      "Bash(git stash drop *)",
+      "Bash(git stash clear)",
+      "Bash(git clean *)",
+      "Bash(git restore *)",
+      "Bash(gh pr merge)",
+      "Bash(gh pr merge *)",
+      "Bash(gh api *merge*)",
+      "Bash(npm publish)",
+      "Bash(npm publish *)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh"]
+          }
+        ]
+      }
+    ]
+  }
+}
