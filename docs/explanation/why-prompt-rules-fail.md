@@ -94,21 +94,21 @@ Zero source line contents printed. Five concrete rule IDs and locations. Exit co
 Precision matters when reporting guard coverage—the bypass mutation corpus belongs to **`command-guard.mjs`**, not `floor-guard.mjs`. Running `node scripts/test-guards.mjs` on `kaira-kit` (`dev`, post-Tier 3 audit) outputs:
 
 ```text
-test-guards: 232/232 assertions passed
+test-guards: 234/234 assertions passed
 ```
 
-The exact composition in `scripts/test-guards.mjs` (verified on Windows; `+1` POSIX shim test on Linux/macOS = `233`) is:
+The exact composition in `scripts/test-guards.mjs` (verified on Windows; `+1` POSIX shim test on Linux/macOS = `235`) is:
 
 | Component | Test Group | Count |
 |---|---|---:|
 | `command-guard.mjs` | `baselineDenyCases` | 12 |
-| `command-guard.mjs` | `bypassMutationCorpus` | 100 |
+| `command-guard.mjs` | `bypassMutationCorpus` | 102 |
 | `command-guard.mjs` | `falsePositiveAllowlist` | 33 |
 | `command-guard.mjs` | Edge cases (stringified args, malformed/empty JSON, 20k-paren ReDoS bound, 300 KiB oversized cap) | 5 |
 | `floor-guard.mjs` | `runFloorGuard` ratchet & anti-cheat test invocations | 19 |
 | Brand contract | ADR-0001 README `<picture>`, SVG polarity, `0px`/zero-shadow & banned-hex suite | 1 |
 | Remaining scripts & plugin integrity | `second-opinion.mjs`, `memory-audit.mjs`, `context-nudge.mjs`, `quality-gate.mjs`, `eval-routing.mjs`, `eval-score.mjs`, version parity, `#anchor`/YAML/artifact/secret-redaction checks, skill byte caps & relative links | 62 |
-| **Total verified assertions** | `node scripts/test-guards.mjs` | **232** |
+| **Total verified assertions** | `node scripts/test-guards.mjs` | **234** |
 
 ---
 
@@ -138,7 +138,7 @@ Mechanical guards are a **floor**, not a security proof or a substitute for comp
 ```bash
 git clone https://github.com/kairasystems/kaira-kit.git
 cd kaira-kit
-npm test                                    # runs node scripts/test-guards.mjs (232/232 on Windows, 233 on POSIX)
+npm test                                    # runs node scripts/test-guards.mjs (234/234 on Windows, 235 on POSIX)
 node scripts/floor-guard.mjs --base main    # run against any git branch
 ```
 

@@ -19,14 +19,14 @@ Generate a cold-agent-readable verification harness (`.agents/skills/verify-<app
    - **Launch:** Deterministic startup with port/URL/PID tracking and timeout.
    - **Drive:** Scripted/CLI/UI steps with binary assertions (exit codes, fields, rendered states).
    - **Evidence:** Capture logs/screenshots during `Launch`/`Drive` in a gitignored path outside cleanup targets (e.g., `.verify-evidence/<run-id>/` or separate OS temp dir).
-   - **Cleanup:** Stop owned PIDs, delete temp artifacts, restore fixtures, confirm `Evidence` still exists.
+   - **Cleanup:** Always run in `finally` once any resource is acquired (incl. partial launch, timeout, or failed assertion); stop owned PIDs, delete temp artifacts, restore fixtures, confirm `Evidence` survives, and preserve the original failure.
 3. **Feature map:** Write sibling `features/<capability>.md` (goal, entry point, happy path, refusal state, verify command).
 4. **Live smoke:** Run `Doctor -> Launch -> Drive (1 critical path) -> Cleanup`, confirm `Evidence`, embed `<!-- verify-sync: <HEAD_SHA> -->` in the harness.
 
 ## Audit Procedure
 1. Diff `verify-sync` to `HEAD` (if missing/unreachable on shallow clone, treat harness as unverified).
 2. Run all critical `Drive` paths on clean state (fresh fixtures, no stale PIDs); mark unreachable checks `BLOCKED` per check.
-3. Classify `doc drift` | `harness gap` | `product regression` (never weaken harness for app bugs). Advance `verify-sync` only on a clean green pass.
+3. Classify `doc drift` | `harness gap` | `product regression` (never weaken harness for app bugs). Update `verify-sync` only when edits are authorized and the full clean pass has zero unresolved discrepancies.
 
 ## Hard Rules
 - Never embed secrets, tokens, or personal home paths.

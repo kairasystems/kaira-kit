@@ -152,6 +152,8 @@ const bypassMutationCorpus = [
   ['local-git-wipe', 'git clean -en -f'],
   ['local-git-wipe', 'git restore -sS HEAD .'],
   ['force-push-protected', 'git push origin -qd main'],
+  ['force-push-protected', 'git push --repo=origin --force main feat/wip'],
+  ['force-push-protected', 'git push --repo origin -f main feat/wip'],
   ['local-git-wipe', 'git reset --har'],
   ['local-git-wipe', 'git checkout -- ./.'],
   ['local-git-wipe', 'git restore :(top)'],
@@ -1717,6 +1719,24 @@ function findUnredactedSecretCliErrors(md, label) {
   });
   assert.equal(qgEmptySev.status, 2);
   assert.equal(JSON.parse(qgEmptySev.stdout).errorKind, 'infra');
+  const qgFlagAsSev = spawnSync(process.execPath, [path.join(__dirname, 'quality-gate.mjs'), '--severity', '--json'], {
+    input: JSON.stringify({ results: [], errors: [], paths: { scanned: ['a.ts'] } }),
+    encoding: 'utf8',
+  });
+  assert.equal(qgFlagAsSev.status, 2);
+  const qgTypoSev = qg.evaluateQualityGate(
+    { results: [{ check_id: 'crit', extra: { severity: 'ERROR' } }], errors: [], paths: { scanned: ['a.ts'] } },
+    { severities: new Set(['eror']) }
+  );
+  assert.equal(qgTypoSev.errorKind, 'infra');
+  const qgFindingCli = spawnSync(process.execPath, [path.join(__dirname, 'quality-gate.mjs'), '--severity', 'error', '--json'], {
+    input: JSON.stringify({ results: [{ check_id: 'crit', extra: { severity: 'ERROR' } }], errors: [], paths: { scanned: ['a.ts'] } }),
+    encoding: 'utf8',
+  });
+  assert.equal(qgFindingCli.status, 1);
+  const qgFindingJson = JSON.parse(qgFindingCli.stdout);
+  assert.ok(Array.isArray(qgFindingJson.next[0].argv), 'next[0] must include structured argv[]');
+  assert.ok(!qgFindingJson.next[0].command.includes('"'), 'command string must not shell-interpolate JSON-quoted args');
   assert.equal(qg.evaluateQualityGate({ scanned: true, findings: [] }, { tool: 'generic' }).errorKind, 'infra');
   assert.equal(qg.evaluateQualityGate({ results: [], errors: 'boom', paths: { scanned: ['a.ts'] } }, { tool: 'semgrep' }).errorKind, 'infra');
   assert.equal(qg.evaluateQualityGate({ paths: { scanned: ['a.ts'] } }, { tool: 'semgrep' }).errorKind, 'infra');
@@ -1819,7 +1839,7 @@ function findUnredactedSecretCliErrors(md, label) {
   assert.ok(bad.warnings.some((w) => w.startsWith('stale_results')));
   assert.ok(bad.warnings.some((w) => w.startsWith('mixed_units')));
 
-  // All graded:false rows yield n_ungraded: null; string "false" unsupportedBlocker is not coerced true
+  // All graded:false rows yield n_ungraded: null; non-boolean unsupportedBlocker is a parse error
   const allUngraded = es.scoreEval(fixturesRaw, fixturesObj, {
     inputs_sha256: sha,
     results: [
@@ -1832,8 +1852,8 @@ function findUnredactedSecretCliErrors(md, label) {
     inputs_sha256: sha,
     results: [{ id: 'c1', decision: 'proceed', evidence: ['ok'], unsupportedBlocker: 'false' }],
   });
-  assert.equal(strFalse.unsupported_blocker, 0);
-  assert.equal(strFalse.ok, true);
+  assert.equal(strFalse.parse_errors, 1);
+  assert.equal(strFalse.ok, false);
 
   // CLI smoke check with --fixtures and --json
   const tmpEv = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-eval-score-'));

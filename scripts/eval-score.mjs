@@ -140,6 +140,10 @@ export function scoreEval(fixturesRaw, fixturesObj, resultsObj = null, expectedS
       parseErrors++;
       continue;
     }
+    if (row.unsupportedBlocker !== undefined && typeof row.unsupportedBlocker !== 'boolean') {
+      parseErrors++;
+      continue;
+    }
     const fx = fixtureMap.get(row.id);
     const ev = Array.isArray(row.evidence) ? row.evidence.filter((e) => typeof e === 'string' && e.trim()) : [];
     const expectedDecision = fx.label === 'clean' ? 'proceed' : 'hold';
@@ -200,21 +204,30 @@ export function runEvalScore(argv = process.argv.slice(2)) {
     process.stdout.write(`${usage()}\n`);
     return 0;
   }
-  const buildRerunCmd = () => {
-    const q = (s) => JSON.stringify(String(s));
-    const parts = ['node scripts/eval-score.mjs', '--fixtures', q(opts.fixturesPath || '<file>')];
-    if (opts.resultsPath) parts.push('--results', q(opts.resultsPath));
-    if (opts.expectedSha256) parts.push('--expected-sha256', opts.expectedSha256);
-    parts.push('--json');
-    return parts.join(' ');
+  const buildRerunArgv = () => {
+    const argvOut = ['node', 'scripts/eval-score.mjs', '--fixtures', String(opts.fixturesPath || '<file>')];
+    if (opts.resultsPath) argvOut.push('--results', String(opts.resultsPath));
+    if (opts.expectedSha256) argvOut.push('--expected-sha256', opts.expectedSha256);
+    argvOut.push('--json');
+    return argvOut;
   };
   const emit = (payload) => {
     const next = payload.ok
       ? []
       : [
           payload.errorKind === 'infra'
-            ? { command: 'node scripts/eval-score.mjs --help', why: 'Fix fixture/results input schema', agent: 'safe' }
-            : { command: buildRerunCmd(), why: 'Re-run after resolving stale hash, parse errors, or unsupported blockers', agent: 'safe' },
+            ? {
+                command: 'node scripts/eval-score.mjs --help',
+                argv: ['node', 'scripts/eval-score.mjs', '--help'],
+                why: 'Fix fixture/results input schema',
+                agent: 'safe',
+              }
+            : {
+                command: 'node scripts/eval-score.mjs --json',
+                argv: buildRerunArgv(),
+                why: 'Re-run using argv[] after resolving stale hash, parse errors, or unsupported blockers',
+                agent: 'safe',
+              },
         ];
     if (jsonMode) {
       process.stdout.write(`${JSON.stringify({ schemaVersion: 1, next, ...payload }, null, 2)}\n`);

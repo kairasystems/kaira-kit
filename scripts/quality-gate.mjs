@@ -5,6 +5,11 @@ import { fileURLToPath } from 'node:url';
 
 const MAX_INPUT_BYTES = 10 * 1024 * 1024;
 const VALID_TOOLS = new Set(['auto', 'semgrep', 'axe', 'generic']);
+const TOOL_SEVERITIES = {
+  semgrep: new Set(['info', 'warning', 'error', 'low', 'medium', 'high', 'critical', 'inventory', 'experiment']),
+  axe: new Set(['minor', 'moderate', 'serious', 'critical']),
+  generic: new Set(['info', 'low', 'medium', 'high', 'warning', 'error', 'serious', 'critical', 'unknown']),
+};
 
 function usage() {
   return `Usage: node quality-gate.mjs [options]
@@ -33,9 +38,15 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '-h' || a === '--help') opts.help = true;
     else if (a === '--json') opts.json = true;
-    else if (a === '--input' && argv[i + 1]) opts.input = argv[++i];
-    else if (a === '--tool' && argv[i + 1]) opts.tool = argv[++i].toLowerCase();
-    else if (a === '--min-scanned' && argv[i + 1]) {
+    else if (a === '--input' && argv[i + 1]) {
+      const val = argv[++i];
+      if (val !== '-' && val.startsWith('-')) return { error: `Invalid --input value: ${val}` };
+      opts.input = val;
+    } else if (a === '--tool' && argv[i + 1]) {
+      const val = argv[++i];
+      if (val.startsWith('-')) return { error: `Invalid --tool value: ${val}` };
+      opts.tool = val.toLowerCase();
+    } else if (a === '--min-scanned' && argv[i + 1]) {
       const n = Number(argv[++i]);
       if (!Number.isInteger(n) || n < 0) return { error: '--min-scanned must be a non-negative integer' };
       opts.minScanned = n;
@@ -44,7 +55,9 @@ function parseArgs(argv) {
       if (!Number.isInteger(n) || n < 0) return { error: '--max-findings must be a non-negative integer' };
       opts.maxFindings = n;
     } else if (a === '--severity' && argv[i + 1]) {
-      const set = new Set(argv[++i].split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
+      const rawSev = argv[++i];
+      if (rawSev.startsWith('-')) return { error: `Invalid --severity value: ${rawSev}` };
+      const set = new Set(rawSev.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
       if (set.size === 0) return { error: '--severity must include at least one non-empty severity name' };
       opts.severities = set;
     } else {
@@ -194,6 +207,20 @@ export function evaluateQualityGate(data, opts = {}) {
     };
   }
 
+  if (severities) {
+    const allowed = TOOL_SEVERITIES[tool];
+    const unknown = [...severities].filter((s) => !allowed.has(s));
+    if (unknown.length > 0) {
+      return {
+        ok: false,
+        errorKind: 'infra',
+        exitCode: 2,
+        tool,
+        error: `Unknown severity value(s) for ${tool}: ${unknown.join(', ')} (allowed: ${[...allowed].join(', ')})`,
+      };
+    }
+  }
+
   const counted = severities ? rawFindings.filter((f) => severities.has(f.severity)) : rawFindings;
   const ok = counted.length <= maxFindings;
   return {
@@ -218,23 +245,32 @@ export function runQualityGate(argv = process.argv.slice(2)) {
     process.stdout.write(`${usage()}\n`);
     return 0;
   }
-  const buildRerunCmd = () => {
-    const q = (s) => JSON.stringify(String(s));
-    const parts = ['node scripts/quality-gate.mjs', '--input', q(opts.input || '-')];
-    if (opts.tool && opts.tool !== 'auto') parts.push('--tool', opts.tool);
-    if (opts.minScanned !== 1) parts.push('--min-scanned', String(opts.minScanned));
-    if (opts.maxFindings !== 0) parts.push('--max-findings', String(opts.maxFindings));
-    if (opts.severities) parts.push('--severity', q([...opts.severities].join(',')));
-    parts.push('--json');
-    return parts.join(' ');
+  const buildRerunArgv = () => {
+    const argvOut = ['node', 'scripts/quality-gate.mjs', '--input', String(opts.input || '-')];
+    if (opts.tool && opts.tool !== 'auto') argvOut.push('--tool', opts.tool);
+    if (opts.minScanned !== 1) argvOut.push('--min-scanned', String(opts.minScanned));
+    if (opts.maxFindings !== 0) argvOut.push('--max-findings', String(opts.maxFindings));
+    if (opts.severities) argvOut.push('--severity', [...opts.severities].join(','));
+    argvOut.push('--json');
+    return argvOut;
   };
   const emit = (payload) => {
     const next = payload.ok
       ? []
       : [
           payload.errorKind === 'infra'
-            ? { command: 'node scripts/quality-gate.mjs --help', why: 'Fix scanner input/errors before gating', agent: 'safe' }
-            : { command: buildRerunCmd(), why: 'Re-run after resolving findings', agent: 'safe' },
+            ? {
+                command: 'node scripts/quality-gate.mjs --help',
+                argv: ['node', 'scripts/quality-gate.mjs', '--help'],
+                why: 'Fix scanner input/errors before gating',
+                agent: 'safe',
+              }
+            : {
+                command: 'node scripts/quality-gate.mjs --json',
+                argv: buildRerunArgv(),
+                why: 'Re-run using argv[] after resolving findings',
+                agent: 'safe',
+              },
         ];
     if (jsonMode) {
       process.stdout.write(`${JSON.stringify({ schemaVersion: 1, next, ...payload }, null, 2)}\n`);

@@ -31,4 +31,4 @@ The author/coordinator triages findings and applies authorized `PROPOSE FIX` pat
   - **`Settled`:** Closed (`Fixed` confirmed, or `CONTEST`/`DECLINE` accepted).
   - **`Escalated`:** Open, awaiting human decision.
   - **`Churn`:** Reopened twice without new evidence -> stop looping and move to `Escalated`.
-- **Mutation probe for subtle tests:** For committed changes, use a throwaway `git archive HEAD | tar -x` copy; for uncommitted changes, copy the working tree or use a detached worktree. Flip 1 condition to prove the test fails red (restore only if probing in place).
+- **Mutation probe for subtle tests:** For committed changes, use a throwaway `git archive HEAD | tar -x` copy; for uncommitted changes, copy the working tree (or apply staged + unstaged + relevant untracked files onto a detached worktree) and verify the baseline passes first. Flip 1 condition to prove the test fails red (restore only if probing in place).

@@ -819,7 +819,8 @@ function evaluateStage(stageRaw, argv) {
       const hasDeleteFlag = longFlags.has('--delete') || shortFlags.has('d');
       const hasAllOrBranches = longFlags.has('--all') || longFlags.has('--branches');
 
-      const refspecs = positionals.length >= 2 ? positionals.slice(1) : positionals;
+      const hasRepoFlag = longFlags.has('--repo');
+      const refspecs = !hasRepoFlag && positionals.length >= 2 ? positionals.slice(1) : positionals;
       const hasPlusRefspecProtected = refspecs.some((a) => a.startsWith('+') && isProtectedBranchRef(a));
       const hasColonDeleteProtected = refspecs.some((a) => a.startsWith(':') && isProtectedBranchRef(a));
       const targetsProtected = refspecs.some((a) => isProtectedBranchRef(a));
