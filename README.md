@@ -26,7 +26,7 @@ Prompt-only AI coding rules fail silently: agents add `@ts-ignore`, `.skip` fail
 ## Why `kaira-kit`?
 
 - **Mechanical checks beat prose:** Ships with [`command-guard.mjs`](scripts/command-guard.mjs) (quote-aware shell tokenizer, wrapper unwrapper, `local-git-wipe` rules, and `argv`-level `PreToolUse` hook), [`context-nudge.mjs`](scripts/context-nudge.mjs) (zero-token `PreInvocation` `/compact` threshold reminder), [`floor-guard.mjs`](scripts/floor-guard.mjs) (diff-scoped anti-cheating & path-leak gate), [`second-opinion.mjs`](scripts/second-opinion.mjs) (hardened cross-family runner), [`memory-audit.mjs`](scripts/memory-audit.mjs) (JSONL failure-log & `confounded` attribution validator), [`quality-gate.mjs`](scripts/quality-gate.mjs) (scanner JSON threshold gate), [`eval-routing.mjs`](scripts/eval-routing.mjs) (Tier 2 routing/collision ratchet), and [`eval-score.mjs`](scripts/eval-score.mjs) (offline recall & stale-hash scorer), verified by `222` automated assertions in [`scripts/test-guards.mjs`](scripts/test-guards.mjs).
-- **Human-near-the-loop & ecological compute:** Agents own reversible design and implementation choices autonomously inside hard escalation gates, right-sizing primary models (`/plan`, Flash/Pro/Neon) and subagent `Model` tiers (`flash_lite`/`flash`/`inherit`/`pro`) while keeping always-on [`rules/AGENTS.md`](rules/AGENTS.md) static (~2.8 KB, 2,812 bytes) and all 13 `SKILL.md` files under `3 KB` via disclosed `references/`.
+- **Human-near-the-loop & ecological compute:** Agents own reversible design and implementation choices autonomously inside hard escalation gates, right-sizing primary models (`/plan`, Flash/Pro/Neon) and subagent `Model` tiers (`flash_lite`/`flash`/`inherit`/`pro`) while keeping always-on [`rules/AGENTS.md`](rules/AGENTS.md) static (~2.8 KB, 2,812 bytes) and all 15 `SKILL.md` files under `3 KB` via disclosed `references/`.
 - **Cross-family blind-spot detection without quota burn:** Runs primary work on Gemini 4, then pulls read-only second opinions from OpenAI Codex (`gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.1-terra`) or quota-capped Claude (`claude-sonnet-5-5`, `16 KiB` cap) while blocking `ultra` task delegation by default.
 - **Composable by design:** Never competes with dedicated multi-phase spec pipelines, UI craft skills, or security-audit plugins already installed in your workspace.
 
@@ -88,17 +88,19 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
  delete leftovers)                         Standards || Spec)      read-only 2nd opinion)    checks + 1-change skills)
 ```
 
-> **Full playbook & chaining recipes:** See [docs/SKILL_CATALOG.md](docs/SKILL_CATALOG.md) for situation-based skill chains, artifact handoffs, and copy-paste prompts for all 13 skills.
+> **Full playbook & chaining recipes:** See [docs/SKILL_CATALOG.md](docs/SKILL_CATALOG.md) for situation-based skill chains, artifact handoffs, and copy-paste prompts for all 15 skills.
 
 ---
 
 ## What's Inside
 
-### 13 Skills (`skills/`)
+### 15 Skills (`skills/`)
 
 - **User-invoked (`disable-model-invocation: true`, 0 background token cost):**
   - [`kaira-router`](skills/kaira-router/SKILL.md) — Task router, reasoning-effort guide, and KV-cache-aware Phase Boundary context-hygiene tree
-  - [`before-building`](skills/before-building/SKILL.md) — Instant 1–3 consequential choices filter (0 tools) or `4x4` taste extraction
+  - [`before-building`](skills/before-building/SKILL.md) — Instant 1–3 consequential choices filter (0 tools), `4x4` taste extraction, or `sharpen` prompt deepener
+  - [`create-verify-harness`](skills/create-verify-harness/SKILL.md) — Generates/audits project-local runnable verification harnesses (`Launch / Doctor / Drive / Evidence / Cleanup`) + user-POV `features/` map
+  - [`drift-report`](skills/drift-report/SKILL.md) — Read-only forward & reverse audit of docs/ADRs/`GLOSSARY.md`/`README.md` vs `HEAD` with paired `path:line` citations
   - [`horizon-map`](skills/horizon-map/SKILL.md) — Multi-session foggy initiative planner: Reframe Gate -> decision frontier (GitHub Issues or local `docs/maps/`) -> dual-shape architecture check + optional cross-family stress-test -> vertical 1-session TDD slices
   - [`grill-domain`](skills/grill-domain/SKILL.md) — Click-first, priority-ranked frontier interview (`ask_question` cards with rationale) + `GLOSSARY.md` / `GLOSSARY-MAP.md` + scenario testing + verbatim ADRs + throwaway prototypes
   - [`simplify-work`](skills/simplify-work/SKILL.md) — Post-green consolidation for multi-step branches: dead code, scaffolding flattening, guarded reuse, and root-cause shortcut fixes verified by `floor-guard.mjs`
@@ -110,14 +112,16 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
   - [`constraints-guard`](skills/constraints-guard/SKILL.md) — `CONSTRAINTS.md` quality bar, `floor-guard.mjs` enforcement, quarantine sanitization verification for ingested external suggestions (`v2.1.1`), and official-doc verification
   - [`tdd-seams`](skills/tdd-seams/SKILL.md) — Deep modules + vertical-slice Red-Green TDD at agreed seams, including deterministic snapshot/replay and Windows/WSL parity before closing simulation gates (`v2.1.1`)
   - [`diagnose-loop`](skills/diagnose-loop/SKILL.md) — 6-phase debugging loop (mandatory failing repro command before theorizing)
-  - [`doubt-interrogate`](skills/doubt-interrogate/SKILL.md) — Blind doubt (`CLAIM -> EXTRACT -> DOUBT -> RECONCILE`), executed `interrogate` mode, `decisions`, and `risky-changes`
+  - [`doubt-interrogate`](skills/doubt-interrogate/SKILL.md) — Blind doubt, executed `interrogate`, `decisions`, `risky-changes`, `blast-radius` 5-rung proof ladder, and `ground` / brake valve
 
-### 4 Fresh-Context Subagents (`agents/`)
+### 6 Fresh-Context Subagents (`agents/`)
 
 - [`kaira-comment-sicko`](agents/kaira-comment-sicko.md) — Strips comment bloat and flags workarounds with `MUST KILL`
 - [`kaira-standards-reviewer`](agents/kaira-standards-reviewer.md) — Axis 1: `CODING_STANDARDS.md` + 12 Fowler code smells (`Freq x Impact`)
 - [`kaira-spec-reviewer`](agents/kaira-spec-reviewer.md) — Axis 2: Spec compliance, missing requirements, and scope creep
 - [`kaira-inventive-catalyst`](agents/kaira-inventive-catalyst.md) — TRIZ-based fresh-context (*Goldfish*) architecture critic for breaking false compromises
+- [`kaira-comprehension-check`](agents/kaira-comprehension-check.md) — Zero-context *Paraphrase First* naive-reader auditor for specs, plans, and docs
+- [`kaira-plan-reviewer`](agents/kaira-plan-reviewer.md) — Pre-implementation auditor: zoom-out reuse search, Zero-Decision Rule, and `Create/Modify/Delete` allowlist
 
 ### Hook, Deterministic Scripts & Templates
 
@@ -128,7 +132,7 @@ Supports `.constraintsignore` glob patterns at the repository root to exclude ge
 - [`scripts/quality-gate.mjs`](scripts/quality-gate.mjs) — Zero-dependency `semgrep`/`axe`/generic JSON threshold gate (`schemaVersion: 1`, fails closed on scanner errors or 0 scanned)
 - [`scripts/eval-routing.mjs`](scripts/eval-routing.mjs) & [`scripts/eval-score.mjs`](scripts/eval-score.mjs) — Zero-dependency Tier 2 TF-IDF routing/collision ratchet (`evals/routing.json`) and offline recall / `inputs_sha256` stale-hash scorer
 - [`scripts/test-guards.mjs`](scripts/test-guards.mjs) — Automated test suite (`222` assertions) covering command/floor/memory/second-opinion/context-nudge/quality-gate/eval guards, ADR-0001 brand assets, version parity, `#anchor` slugs, YAML scalars, artifact paths, and secret-redaction contracts
-- `references/` — [`compaction-protocol.md`](references/compaction-protocol.md), [`boundary-gates.md`](references/boundary-gates.md), [`horizon-map-template.md`](references/horizon-map-template.md), [`domain-modeling-guide.md`](references/domain-modeling-guide.md), [`coding-standards-template.md`](references/coding-standards-template.md), [`constraints-template.md`](references/constraints-template.md), [`writing-for-agents.md`](references/writing-for-agents.md)
+- `references/` — [`compaction-protocol.md`](references/compaction-protocol.md), [`boundary-gates.md`](references/boundary-gates.md), [`horizon-map-template.md`](references/horizon-map-template.md), [`domain-modeling-guide.md`](references/domain-modeling-guide.md), [`coding-standards-template.md`](references/coding-standards-template.md), [`constraints-template.md`](references/constraints-template.md), [`writing-for-agents.md`](references/writing-for-agents.md), [`review-resolution.md`](references/review-resolution.md), [`eval-protocol.md`](references/eval-protocol.md), [`deepening-and-design.md`](references/deepening-and-design.md), [`pr-template.md`](references/pr-template.md)
 
 ---
 

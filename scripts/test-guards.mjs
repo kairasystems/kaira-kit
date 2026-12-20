@@ -1287,7 +1287,7 @@ try {
 // Skill, Agent & Hook Integrity Suite
 const skillsDir = path.join(PLUGIN_ROOT, 'skills');
 const skillEntries = fs.readdirSync(skillsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
-assert.equal(skillEntries.length, 13, 'Expected 13 kaira-kit skills');
+assert.equal(skillEntries.length, 15, 'Expected 15 kaira-kit skills');
 const mdLinkRx = /\[[^\]]+\]\(([^)]+)\)/g;
 
 for (const entry of skillEntries) {

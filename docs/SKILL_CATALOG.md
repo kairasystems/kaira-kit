@@ -17,6 +17,8 @@ For daily plugin development, iterate and dogfood new skill shapes on the `dev` 
 | Full UI redesign or security audit | Installed dedicated UI / security skill | `medium`–`high` | Visual QA / security scan + `floor-guard.mjs` |
 | Hard bug, crash, flake, or perf regression | `diagnose-loop` | `high` | Deterministic failing repro -> green fix |
 | Irreversible, billing, quota, or public API change | `doubt-interrogate` | `high` | Executed repro / eval in `docs/evals/` |
+| Project-local runnable app verification harness | `/create-verify-harness` | `medium` | Live `Doctor -> Launch -> Drive -> Cleanup` pass |
+| Doc/ADR/`GLOSSARY.md` drift audit vs `HEAD` | `/drift-report` | `medium` | Paired `Design:` + `Code:` citations |
 | Pre-merge cleanup & post-session learning | `[/simplify-work]` -> `/no-comments` -> `/two-axis-review` -> `/retro-evolve` | `medium` | `floor-guard.mjs` + Standards + Spec |
 
 > **Not sure which path fits?** Run `/kaira-router` with a 1-sentence goal to select the lightest workflow and reasoning effort tier.
@@ -192,7 +194,7 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
 
 ## 5. Subagents & Standalone CLI Scripts
 
-### 4 Fresh-Context Subagents (`agents/`)
+### 6 Fresh-Context Subagents (`agents/`)
 
 | Subagent | Spawned By | Role |
 |---|---|---|
@@ -200,6 +202,8 @@ Use diagnose-loop to reproduce and fix the intermittent timeout in tests/worker-
 | [`kaira-standards-reviewer`](../agents/kaira-standards-reviewer.md) | `/two-axis-review` | Axis 1 review against `CODING_STANDARDS.md` + 12 Fowler smells |
 | [`kaira-spec-reviewer`](../agents/kaira-spec-reviewer.md) | `/two-axis-review` | Axis 2 review against spec/ticket acceptance criteria |
 | [`kaira-inventive-catalyst`](../agents/kaira-inventive-catalyst.md) | `/horizon-map`, `/grill-domain` | TRIZ zero-context critic for breaking architectural deadlocks |
+| [`kaira-comprehension-check`](../agents/kaira-comprehension-check.md) | Pre-implementation review | Zero-context *Paraphrase First* naive-reader auditor |
+| [`kaira-plan-reviewer`](../agents/kaira-plan-reviewer.md) | Pre-implementation review | Zoom-out reuse search, Zero-Decision Rule, and `Create/Modify/Delete` allowlist |
 
 ### 9 Zero-Dependency Node.js `>= 20` Scripts (`scripts/`)
 
