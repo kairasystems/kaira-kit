@@ -25,5 +25,5 @@ disable-model-invocation: true
 ## Output
 Strictly separated sections: 1-line `Preflight:` summary, then `## Floor Guard`, `## Standards`, `## Spec`, optional `## Cross-Family`.
 - Cap visible findings to top 5 per axis by `Freq x Impact` (`+N more` retained).
-- Close resolved items with explicit triage: `Accept (<file/commit>)`, `Reject (<1-line reason>)`, or `Defer (<follow-up>)`.
+- Apply [review-resolution.md](../../references/review-resolution.md): `Reviewer Status` table (`not run` ≠ clean), 4-way triage (`PROPOSE FIX | CONTEST | ESCALATE | DECLINE`), `>50%` reject re-read, and `Settled/Fixed/Churn`.
 - End with a 1-line summary per axis.

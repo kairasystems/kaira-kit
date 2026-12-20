@@ -18,3 +18,12 @@
 - **Positive framing & leading words:** Use strong pretrained anchors (*seam*, *tight red loop*, *tracer bullet*). State target actions positively; reserve prohibitions for hard safety rails paired with the positive target.
 - **Progressive disclosure & zero environment caching:** Keep `SKILL.md` lean (`< 2.5 KB`, hard cap `3 KB`). Use relative links (`../<skill>/SKILL.md`, `../../scripts/...`, `../../references/...`). Never cache CLI `--help` preset tables in markdown.
 - **Scope gate:** Route project-specific fixes to project `CONSTRAINTS.md`/`CODING_STANDARDS.md`, narrow domain checklists to `references/boundary-gates.md`, and global `kaira-kit` skill edits only under a 1-in-1-out pruning rule.
+- **Demand vs. clarity & no-op testing:** Diagnose misses as either missing *clarity* (ambiguous contract -> tighten spec/types) or weak *demand* (agent skipped clear rule -> move to script/hook). Hide post-completion boundaries until prerequisites pass, and test skills two-way (positives + keyword-sharing near-misses) on the **weakest** target model using [eval-routing.mjs](../scripts/eval-routing.mjs).
+- **Agent-first CLIs:** Offer optional `--json` (`schemaVersion: 1`, `ok`, `errorKind: "finding" | "infra"`, `next[]`) and tag suggested commands `agent: "safe" | "ask" | "ci-only"`; validate strict YAML scalars (`: ` quoted) and keep exit codes `0` (clean), `1` (finding), `2` (infra/usage).
+
+## 4. Subagent Anti-Creep Kickoff Charter (4 Lines)
+Include in delegate prompts for implementation/review workers:
+- **Scope:** *The bar in your kickoff is the whole bar — do not broaden scope, refactor neighbors, or invent follow-up work.*
+- **Candor:** *No/BLOCKED is an acceptable answer; report gaps and exact command output instead of filling in guesses.*
+- **Evidence:** *Return exact `HEAD` SHA / `file:line` citations and executed command outputs; cite only files actually read.*
+- **Boundaries:** *Never edit ADRs, `CONSTRAINTS.md`, or files outside your assigned allowlist.*

@@ -16,4 +16,4 @@ Consult only when updating `GLOSSARY.md`, resolving contested terms, writing/sup
 - **Superseding:** When code moves on from an ADR, write a new ADR, list the old approach in `Considered Options` ("we did this and dropped it because..."), and **delete the old ADR** (Git preserves history).
 
 ## Throwaway Prototypes
-- When UI feel or state dynamics cannot be settled on paper, spin up 2–3 contrasting throwaway prototypes on a `prototype/<name>` branch (or real-app renders) to compare side by side, then discard the branch.
+- When UI feel or state dynamics cannot be settled on paper, spin up 2–3 contrasting throwaway prototypes on a `prototype/<name>` branch (or real-app `?variant=` renders guarded by `NODE_ENV !== 'production'`, using only real components/tokens) to compare side by side. Keep the `prototype/<name>` branch out of `main` as reference rather than merging prototype shortcuts (cherry-pick only verified production slices).
