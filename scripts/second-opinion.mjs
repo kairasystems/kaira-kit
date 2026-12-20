@@ -164,7 +164,14 @@ Options:
   --out <path>          Also save final review text to <path>
   --json                Emit structured JSON envelope (schemaVersion: 1)
   --dry-run             Print resolved command JSON without calling any model
-  -h, --help            Show this help`;
+  -h, --help            Show this help
+
+Exit codes:
+  0    Review succeeded (or --help / --dry-run)
+  1    Runtime error, empty reply, signal termination, or --out write failure
+  2    Usage error, missing/symlink input, or executable not found
+  3    Reported model mismatched requested model (output discarded)
+  124  Subprocess timed out`;
 }
 
 class SecondOpinionError extends Error {
@@ -427,7 +434,7 @@ function assertNoSymlinkAncestors(targetPath) {
     cur = path.join(cur, seg);
     try {
       if (fs.lstatSync(cur).isSymbolicLink()) {
-        throw new Error(`Refusing to write --out through symlink: ${cur}`);
+        throw new SecondOpinionError(`Refusing to write --out through symlink: ${cur}`, 2);
       }
     } catch (err) {
       if (err && err.code === 'ENOENT') break;
@@ -796,6 +803,10 @@ export function runSecondOpinion(argv = process.argv.slice(2), deps = {}) {
       if (provider === 'codex' && tmpOutFile && fs.existsSync(tmpOutFile)) {
         const lstat = fs.lstatSync(tmpOutFile);
         if (!lstat.isSymbolicLink() && lstat.isFile()) {
+          if (lstat.size > 10 * 1024 * 1024) {
+            cleanupTmp();
+            fail(`"${command}" output file exceeded 10 MiB safety limit (${lstat.size} bytes)`, 1);
+          }
           finalText = fs.readFileSync(tmpOutFile, 'utf8').trim();
         }
       }
@@ -813,9 +824,7 @@ export function runSecondOpinion(argv = process.argv.slice(2), deps = {}) {
         try {
           writeFileAtomic(outPath, `${finalText}\n`);
         } catch (err) {
-          if (err && String(err.message).startsWith('Refusing to write --out through symlink:')) {
-            fail(err.message, 2);
-          }
+          if (err instanceof SecondOpinionError) throw err;
           fail(`Failed writing --out "${outPath}": ${err.message}`, 1);
         }
       }

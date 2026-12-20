@@ -11,6 +11,8 @@ const MAX_INPUT_BYTES = 10 * 1024 * 1024;
 function usage() {
   return `Usage: node eval-score.mjs --fixtures <file> [--results <file>] [options]
 
+Note: ok:true validates integrity only (fresh hash, 0 parse_errors, 0 unsupported_blocker); inspect clean_recall/flawed_recall directly.
+
 Options:
   --fixtures <file>          JSON fixtures file ({ fixtures: [{ id, label, validRefs? }] })
   --results <file>           JSON results file ({ inputs_sha256?, results: [...] })
@@ -145,7 +147,7 @@ export function scoreEval(fixturesRaw, fixturesObj, resultsObj = null, expectedS
       fx.validRefs && ev.length > 0 && ev.some((ref) => !fx.validRefs.has(ref));
     const missingBlockerEvidence = row.decision === 'hold' && ev.length === 0;
     const isUnsupported =
-      Boolean(row.unsupportedBlocker) ||
+      row.unsupportedBlocker === true ||
       (fx.label === 'clean' && row.decision === 'hold') ||
       (row.decision === 'hold' && (missingBlockerEvidence || hasInvalidRef));
     if (isUnsupported) unsupportedBlocker++;
@@ -160,8 +162,7 @@ export function scoreEval(fixturesRaw, fixturesObj, resultsObj = null, expectedS
     }
   }
 
-  const ungradedCount = fixtureMap.size - gradedCount;
-  const nUngraded = ungradedCount > 0 ? ungradedCount : (gradedCount === 0 ? null : 0);
+  const nUngraded = gradedCount === 0 ? null : Math.max(0, fixtureMap.size - gradedCount);
   if (scoreTypes.size > 1) {
     warnings.push(`mixed_units: results mix score types (${[...scoreTypes].join(', ')})`);
   }
@@ -199,13 +200,21 @@ export function runEvalScore(argv = process.argv.slice(2)) {
     process.stdout.write(`${usage()}\n`);
     return 0;
   }
+  const buildRerunCmd = () => {
+    const q = (s) => JSON.stringify(String(s));
+    const parts = ['node scripts/eval-score.mjs', '--fixtures', q(opts.fixturesPath || '<file>')];
+    if (opts.resultsPath) parts.push('--results', q(opts.resultsPath));
+    if (opts.expectedSha256) parts.push('--expected-sha256', opts.expectedSha256);
+    parts.push('--json');
+    return parts.join(' ');
+  };
   const emit = (payload) => {
     const next = payload.ok
       ? []
       : [
           payload.errorKind === 'infra'
             ? { command: 'node scripts/eval-score.mjs --help', why: 'Fix fixture/results input schema', agent: 'safe' }
-            : { command: `node scripts/eval-score.mjs --fixtures ${opts.fixturesPath || '<file>'} --json`, why: 'Re-run after resolving stale hash, parse errors, or unsupported blockers', agent: 'safe' },
+            : { command: buildRerunCmd(), why: 'Re-run after resolving stale hash, parse errors, or unsupported blockers', agent: 'safe' },
         ];
     if (jsonMode) {
       process.stdout.write(`${JSON.stringify({ schemaVersion: 1, next, ...payload }, null, 2)}\n`);
@@ -218,6 +227,7 @@ export function runEvalScore(argv = process.argv.slice(2)) {
       process.stderr.write(
         `eval-score [${payload.errorKind}]: ${payload.error || `stale=${payload.stale} parse_errors=${payload.parse_errors} unsupported_blocker=${payload.unsupported_blocker}`}\n`
       );
+      for (const w of payload.warnings || []) process.stderr.write(`  [warn] ${w}\n`);
     }
     return payload.exitCode;
   };

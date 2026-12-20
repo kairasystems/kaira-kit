@@ -111,11 +111,27 @@ function vectorizePrompt(prompt, idf) {
   return { vec, norm: Math.sqrt(normSq) || 1 };
 }
 
+function isUnitNumber(val) {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0 && val <= 1;
+}
+
 export function evaluateRouting(skills, suite) {
   const { idf, vectors } = buildTfIdfIndex(skills);
-  const minScore = suite.minScore ?? 0.08;
-  const maxCollision = suite.maxCollision ?? 0.45;
-  const minAccuracy = suite.minAccuracy ?? 0.9;
+  const skillNames = new Set(skills.map((s) => s.name));
+  const minScore = suite.minScore === undefined ? 0.08 : suite.minScore;
+  const maxCollision = suite.maxCollision === undefined ? 0.45 : suite.maxCollision;
+  const minAccuracy = suite.minAccuracy === undefined ? 0.9 : suite.minAccuracy;
+  if (!isUnitNumber(minScore) || !isUnitNumber(maxCollision) || !isUnitNumber(minAccuracy)) {
+    throw new Error('Routing suite bounds (minScore, maxCollision, minAccuracy) must be finite numbers in [0, 1]');
+  }
+  for (const c of suite.cases) {
+    if (!c || typeof c.id !== 'string' || !c.id.trim() || typeof c.prompt !== 'string' || !c.prompt.trim()) {
+      throw new Error('Each routing case requires non-empty string id and prompt');
+    }
+    if (c.expected !== null && (typeof c.expected !== 'string' || !skillNames.has(c.expected))) {
+      throw new Error(`Routing case "${c.id}" has unknown expected skill "${String(c.expected)}"`);
+    }
+  }
 
   const collisions = [];
   for (let i = 0; i < vectors.length; i++) {
@@ -136,13 +152,13 @@ export function evaluateRouting(skills, suite) {
   for (const c of suite.cases) {
     const q = vectorizePrompt(c.prompt, idf);
     const ranked = vectors
-      .map((v) => ({ name: v.name, score: Number(cosine(q.vec, q.norm, v.vec, v.norm).toFixed(4)) }))
-      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-    const top = ranked[0] || { name: null, score: 0 };
-    const predicted = top.score >= minScore ? top.name : null;
+      .map((v) => ({ name: v.name, rawScore: cosine(q.vec, q.norm, v.vec, v.norm) }))
+      .sort((a, b) => b.rawScore - a.rawScore || a.name.localeCompare(b.name));
+    const top = ranked[0] || { name: null, rawScore: 0 };
+    const predicted = top.rawScore >= minScore ? top.name : null;
     const pass = predicted === c.expected;
     if (pass) correct++;
-    results.push({ id: c.id, expected: c.expected, predicted, topScore: top.score, pass });
+    results.push({ id: c.id, expected: c.expected, predicted, topScore: Number(top.rawScore.toFixed(4)), pass });
   }
 
   const total = suite.cases.length;
@@ -215,7 +231,12 @@ export function runEvalRouting(argv = process.argv.slice(2)) {
     return emitInfraError(`Invalid routing suite: ${opts.suitePath}`, opts.json);
   }
 
-  const report = evaluateRouting(skills, suite);
+  let report;
+  try {
+    report = evaluateRouting(skills, suite);
+  } catch (err) {
+    return emitInfraError(err.message, opts.json);
+  }
   const next = report.ok
     ? []
     : [{ command: 'node scripts/eval-routing.mjs --json', why: 'Inspect misrouted prompts or colliding descriptions', agent: 'safe' }];

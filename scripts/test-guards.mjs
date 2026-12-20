@@ -149,6 +149,13 @@ const bypassMutationCorpus = [
   ['local-git-wipe', 'git branch -D feat/unmerged'],
   ['local-git-wipe', 'git branch -df feat/unmerged'],
   ['local-git-wipe', 'git branch --delete --force feat/unmerged'],
+  ['local-git-wipe', 'git clean -en -f'],
+  ['local-git-wipe', 'git restore -sS HEAD .'],
+  ['force-push-protected', 'git push origin -qd main'],
+  ['local-git-wipe', 'git reset --har'],
+  ['local-git-wipe', 'git checkout -- ./.'],
+  ['local-git-wipe', 'git restore :(top)'],
+  ['disk-wipe', 'format C:\\'],
 ];
 
 for (const [ruleId, cmd] of bypassMutationCorpus) {
@@ -189,6 +196,9 @@ const falsePositiveAllowlist = [
   'git branch -d feat/merged',
   'git branch -vv',
   'git commit -m "docs: block git reset --hard and git clean -fd"',
+  'git clean -e foo -n -f',
+  'git restore -s HEAD --staged .',
+  'git push -o skip-f origin main',
 ];
 
 for (const cmd of falsePositiveAllowlist) {
@@ -1634,6 +1644,15 @@ function findUnredactedSecretCliErrors(md, label) {
   });
   assert.equal(misrouted.ok, false);
   assert.equal(misrouted.failures.length, 1);
+
+  assert.throws(
+    () => er.evaluateRouting(autoSkills, { minAccuracy: 0.9, minScore: 0.08, maxCollision: 'bad', cases: [] }),
+    /finite numbers/
+  );
+  assert.throws(
+    () => er.evaluateRouting(autoSkills, { minAccuracy: 0.9, minScore: 0.08, maxCollision: 0.45, cases: [{ id: 'x', prompt: 'hi', expected: 'typo-skill' }] }),
+    /unknown expected skill/
+  );
   passed++;
 }
 
@@ -1690,6 +1709,17 @@ function findUnredactedSecretCliErrors(md, label) {
   assert.equal(qgEmptyJson.schemaVersion, 1);
   assert.equal(qgEmptyJson.errorKind, 'infra');
   assert.ok(Array.isArray(qgEmptyJson.next) && qgEmptyJson.next.length >= 1);
+
+  // Whitespace/comma-only --severity and coerced/malformed scanner fields must fail closed as infra
+  const qgEmptySev = spawnSync(process.execPath, [path.join(__dirname, 'quality-gate.mjs'), '--severity', ' , ', '--json'], {
+    input: JSON.stringify({ results: [{ check_id: 'crit', extra: { severity: 'ERROR' } }], errors: [], paths: { scanned: ['a.ts'] } }),
+    encoding: 'utf8',
+  });
+  assert.equal(qgEmptySev.status, 2);
+  assert.equal(JSON.parse(qgEmptySev.stdout).errorKind, 'infra');
+  assert.equal(qg.evaluateQualityGate({ scanned: true, findings: [] }, { tool: 'generic' }).errorKind, 'infra');
+  assert.equal(qg.evaluateQualityGate({ results: [], errors: 'boom', paths: { scanned: ['a.ts'] } }, { tool: 'semgrep' }).errorKind, 'infra');
+  assert.equal(qg.evaluateQualityGate({ paths: { scanned: ['a.ts'] } }, { tool: 'semgrep' }).errorKind, 'infra');
 
   // floor-guard --json clean & infra
   const fgClean = spawnSync(process.execPath, [FLOOR_GUARD, '--base', 'HEAD', '--cwd', PLUGIN_ROOT, '--json'], { encoding: 'utf8' });
@@ -1788,6 +1818,22 @@ function findUnredactedSecretCliErrors(md, label) {
   assert.equal(bad.n_ungraded, 2);
   assert.ok(bad.warnings.some((w) => w.startsWith('stale_results')));
   assert.ok(bad.warnings.some((w) => w.startsWith('mixed_units')));
+
+  // All graded:false rows yield n_ungraded: null; string "false" unsupportedBlocker is not coerced true
+  const allUngraded = es.scoreEval(fixturesRaw, fixturesObj, {
+    inputs_sha256: sha,
+    results: [
+      { id: 'c1', decision: 'proceed', graded: false, unsupportedBlocker: 'false' },
+    ],
+  });
+  assert.equal(allUngraded.n_ungraded, null);
+  assert.equal(allUngraded.unsupported_blocker, 0);
+  const strFalse = es.scoreEval(fixturesRaw, fixturesObj, {
+    inputs_sha256: sha,
+    results: [{ id: 'c1', decision: 'proceed', evidence: ['ok'], unsupportedBlocker: 'false' }],
+  });
+  assert.equal(strFalse.unsupported_blocker, 0);
+  assert.equal(strFalse.ok, true);
 
   // CLI smoke check with --fixtures and --json
   const tmpEv = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-eval-score-'));

@@ -44,7 +44,9 @@ function parseArgs(argv) {
       if (!Number.isInteger(n) || n < 0) return { error: '--max-findings must be a non-negative integer' };
       opts.maxFindings = n;
     } else if (a === '--severity' && argv[i + 1]) {
-      opts.severities = new Set(argv[++i].split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
+      const set = new Set(argv[++i].split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
+      if (set.size === 0) return { error: '--severity must include at least one non-empty severity name' };
+      opts.severities = set;
     } else {
       return { error: `Unknown or incomplete argument: ${a}` };
     }
@@ -117,20 +119,30 @@ export function evaluateQualityGate(data, opts = {}) {
   let rawFindings = [];
 
   if (tool === 'semgrep') {
-    if (Array.isArray(data.errors)) scannerErrors = data.errors.length;
-    scanned = Array.isArray(data.paths?.scanned) ? data.paths.scanned.length : 0;
-    rawFindings = Array.isArray(data.results)
-      ? data.results.map((r) => ({
-          severity: String(r?.extra?.severity ?? 'unknown').toLowerCase(),
-          rule: String(r?.check_id ?? 'unknown'),
-        }))
-      : [];
+    if (data.errors !== undefined && data.errors !== null && !Array.isArray(data.errors)) {
+      return { ok: false, errorKind: 'infra', exitCode: 2, error: 'Semgrep errors field must be an array' };
+    }
+    if (!Array.isArray(data.results)) {
+      return { ok: false, errorKind: 'infra', exitCode: 2, error: 'Semgrep results field must be an array' };
+    }
+    if (!Array.isArray(data.paths?.scanned)) {
+      return { ok: false, errorKind: 'infra', exitCode: 2, error: 'Semgrep paths.scanned must be an array' };
+    }
+    scannerErrors = Array.isArray(data.errors) ? data.errors.length : 0;
+    scanned = data.paths.scanned.length;
+    rawFindings = data.results.map((r) => ({
+      severity: String(r?.extra?.severity ?? 'unknown').toLowerCase(),
+      rule: String(r?.check_id ?? 'unknown'),
+    }));
   } else if (tool === 'axe') {
     if (typeof data.url === 'string' && data.url.trim() && !isHttpUrl(data.url)) {
       return { ok: false, errorKind: 'infra', exitCode: 2, error: `Invalid axe target URL scheme (expected http/https): ${data.url}` };
     }
-    const passes = Array.isArray(data.passes) ? data.passes.length : 0;
-    const violations = Array.isArray(data.violations) ? data.violations : [];
+    if (!Array.isArray(data.violations) || !Array.isArray(data.passes)) {
+      return { ok: false, errorKind: 'infra', exitCode: 2, error: 'Axe report requires passes and violations arrays' };
+    }
+    const passes = data.passes.length;
+    const violations = data.violations;
     const inapplicable = Array.isArray(data.inapplicable) ? data.inapplicable.length : 0;
     const incomplete = Array.isArray(data.incomplete) ? data.incomplete.length : 0;
     scanned = passes + violations.length + inapplicable + incomplete;
@@ -140,14 +152,21 @@ export function evaluateQualityGate(data, opts = {}) {
       rule: String(v?.id ?? 'unknown'),
     }));
   } else {
-    scanned = Number.isFinite(Number(data.scanned)) ? Number(data.scanned) : 0;
+    if (typeof data.scanned !== 'number' || !Number.isInteger(data.scanned) || data.scanned < 0) {
+      return { ok: false, errorKind: 'infra', exitCode: 2, error: 'Generic report scanned field must be a non-negative integer' };
+    }
+    if (data.errors !== undefined && data.errors !== null && !Array.isArray(data.errors)) {
+      return { ok: false, errorKind: 'infra', exitCode: 2, error: 'Generic report errors field must be an array' };
+    }
+    if (!Array.isArray(data.findings)) {
+      return { ok: false, errorKind: 'infra', exitCode: 2, error: 'Generic report findings field must be an array' };
+    }
+    scanned = data.scanned;
     scannerErrors = Array.isArray(data.errors) ? data.errors.length : 0;
-    rawFindings = Array.isArray(data.findings)
-      ? data.findings.map((f) => ({
-          severity: String(f?.severity ?? 'unknown').toLowerCase(),
-          rule: String(f?.rule ?? f?.id ?? 'unknown'),
-        }))
-      : [];
+    rawFindings = data.findings.map((f) => ({
+      severity: String(f?.severity ?? 'unknown').toLowerCase(),
+      rule: String(f?.rule ?? f?.id ?? 'unknown'),
+    }));
   }
 
   if (scannerErrors > 0) {
@@ -199,13 +218,23 @@ export function runQualityGate(argv = process.argv.slice(2)) {
     process.stdout.write(`${usage()}\n`);
     return 0;
   }
+  const buildRerunCmd = () => {
+    const q = (s) => JSON.stringify(String(s));
+    const parts = ['node scripts/quality-gate.mjs', '--input', q(opts.input || '-')];
+    if (opts.tool && opts.tool !== 'auto') parts.push('--tool', opts.tool);
+    if (opts.minScanned !== 1) parts.push('--min-scanned', String(opts.minScanned));
+    if (opts.maxFindings !== 0) parts.push('--max-findings', String(opts.maxFindings));
+    if (opts.severities) parts.push('--severity', q([...opts.severities].join(',')));
+    parts.push('--json');
+    return parts.join(' ');
+  };
   const emit = (payload) => {
     const next = payload.ok
       ? []
       : [
           payload.errorKind === 'infra'
             ? { command: 'node scripts/quality-gate.mjs --help', why: 'Fix scanner input/errors before gating', agent: 'safe' }
-            : { command: `node scripts/quality-gate.mjs --input ${opts.input || '-'} --json`, why: 'Re-run after resolving findings', agent: 'safe' },
+            : { command: buildRerunCmd(), why: 'Re-run after resolving findings', agent: 'safe' },
         ];
     if (jsonMode) {
       process.stdout.write(`${JSON.stringify({ schemaVersion: 1, next, ...payload }, null, 2)}\n`);

@@ -88,14 +88,51 @@ function isShortFlagWithChar(tok, targetLower) {
   return found;
 }
 
-function hasShortFlagExact(tok, ch) {
-  if (!tok || tok.length < 2 || tok[0] !== '-' || tok[1] === '-') return false;
-  if (!/^[A-Za-z]+$/.test(tok.slice(1))) return false;
-  return tok.slice(1).includes(ch);
+function parseGitSubArgs(subArgs, shortValueFlags = '', longValueFlags = new Set()) {
+  const shortFlags = new Set();
+  const longFlags = new Set();
+  const positionals = [];
+  let afterDashDash = false;
+  for (let i = 0; i < subArgs.length; i++) {
+    const a = subArgs[i];
+    if (!afterDashDash && a === '--') {
+      afterDashDash = true;
+      continue;
+    }
+    if (!afterDashDash && a.startsWith('--') && a.length > 2) {
+      const eq = a.indexOf('=');
+      const name = eq === -1 ? a : a.slice(0, eq);
+      longFlags.add(name);
+      if (eq === -1 && longValueFlags.has(name) && i + 1 < subArgs.length) {
+        i++;
+      }
+      continue;
+    }
+    if (!afterDashDash && a.startsWith('-') && a.length > 1) {
+      const chars = a.slice(1);
+      for (let j = 0; j < chars.length; j++) {
+        const ch = chars[j];
+        shortFlags.add(ch);
+        if (shortValueFlags.includes(ch)) {
+          if (j === chars.length - 1 && i + 1 < subArgs.length) i++;
+          break;
+        }
+      }
+      continue;
+    }
+    positionals.push(a);
+  }
+  return { shortFlags, longFlags, positionals };
 }
 
 function isWorktreeDot(tok) {
-  return tok === '.' || tok === './' || tok === '.\\' || tok === ':/';
+  const t = tok.trim().replace(/\\/g, '/');
+  if (t === ':/' || t === ':(top)' || t === ':(top).' || t === ':(top)./') return true;
+  const stripped = t.replace(/\/+/g, '/').replace(/\/$/, '');
+  if (stripped === '.' || stripped === '..') return true;
+  if (!stripped.includes('.') || stripped.startsWith('/')) return false;
+  const parts = stripped.split('/').filter((seg) => seg && seg !== '.');
+  return parts.length === 0;
 }
 
 function findMatchedDelimiters(str) {
@@ -767,37 +804,22 @@ function evaluateStage(stageRaw, argv) {
       }
     }
     if (args[subIdx] === 'push') {
-      const pushArgs = args.slice(subIdx + 1);
-      if (pushArgs.includes('--mirror')) {
+      const { shortFlags, longFlags, positionals } = parseGitSubArgs(
+        args.slice(subIdx + 1),
+        'o',
+        new Set(['--push-option', '--repo', '--receive-pack', '--exec'])
+      );
+      if (longFlags.has('--mirror')) {
         return {
           id: 'remote-history-wipe',
           why: 'mirror-pushing can overwrite all remote refs and history',
         };
       }
-      const hasForceFlag = pushArgs.some(
-        (a) => a === '--force' || a === '-f' || a === '--force-if-includes' || isShortFlagWithChar(a, 'f')
-      );
-      const hasDeleteFlag = pushArgs.some((a) => a === '--delete' || a === '-d');
-      const hasAllOrBranches = pushArgs.some((a) => a === '--all' || a === '--branches');
+      const hasForceFlag = longFlags.has('--force') || longFlags.has('--force-if-includes') || shortFlags.has('f');
+      const hasDeleteFlag = longFlags.has('--delete') || shortFlags.has('d');
+      const hasAllOrBranches = longFlags.has('--all') || longFlags.has('--branches');
 
-      const pushPositionals = [];
-      let endPushFlags = false;
-      for (let i = 0; i < pushArgs.length; i++) {
-        const a = pushArgs[i];
-        if (!endPushFlags && a === '--') {
-          endPushFlags = true;
-          continue;
-        }
-        if (!endPushFlags && a.startsWith('-')) {
-          if (a === '-o' || a === '--push-option' || a === '--repo' || a === '--receive-pack' || a === '--exec') {
-            i++;
-          }
-          continue;
-        }
-        pushPositionals.push(a);
-      }
-
-      const refspecs = pushPositionals.length >= 2 ? pushPositionals.slice(1) : pushPositionals;
+      const refspecs = positionals.length >= 2 ? positionals.slice(1) : positionals;
       const hasPlusRefspecProtected = refspecs.some((a) => a.startsWith('+') && isProtectedBranchRef(a));
       const hasColonDeleteProtected = refspecs.some((a) => a.startsWith(':') && isProtectedBranchRef(a));
       const targetsProtected = refspecs.some((a) => isProtectedBranchRef(a));
@@ -813,25 +835,21 @@ function evaluateStage(stageRaw, argv) {
         };
       }
     } else if (args[subIdx] === 'reset') {
-      const resetArgs = args.slice(subIdx + 1);
-      for (const a of resetArgs) {
-        if (a === '--') break;
-        if (a === '--hard') {
-          return {
-            id: 'local-git-wipe',
-            why: 'git reset --hard discards uncommitted working-tree and index changes',
-          };
-        }
+      const { longFlags } = parseGitSubArgs(args.slice(subIdx + 1));
+      if ([...longFlags].some((f) => /^--ha(?:r(?:d)?)?$/.test(f))) {
+        return {
+          id: 'local-git-wipe',
+          why: 'git reset --hard discards uncommitted working-tree and index changes',
+        };
       }
     } else if (args[subIdx] === 'clean') {
-      const cleanArgs = args.slice(subIdx + 1);
-      let hasForce = false;
-      let hasDryRun = false;
-      for (const a of cleanArgs) {
-        if (a === '--') break;
-        if (a === '--dry-run' || hasShortFlagExact(a, 'n')) hasDryRun = true;
-        if (a === '--force' || hasShortFlagExact(a, 'f')) hasForce = true;
-      }
+      const { shortFlags, longFlags } = parseGitSubArgs(
+        args.slice(subIdx + 1),
+        'e',
+        new Set(['--exclude'])
+      );
+      const hasForce = longFlags.has('--force') || shortFlags.has('f');
+      const hasDryRun = longFlags.has('--dry-run') || shortFlags.has('n');
       if (hasForce && !hasDryRun) {
         return {
           id: 'local-git-wipe',
@@ -839,68 +857,40 @@ function evaluateStage(stageRaw, argv) {
         };
       }
     } else if (args[subIdx] === 'checkout') {
-      const coArgs = args.slice(subIdx + 1);
-      const targets = [];
-      let afterDashDash = false;
-      for (let i = 0; i < coArgs.length; i++) {
-        const a = coArgs[i];
-        if (!afterDashDash && a === '--') {
-          afterDashDash = true;
-          continue;
-        }
-        if (!afterDashDash && a.startsWith('-')) {
-          if (a === '-b' || a === '-B' || a === '--orphan' || a === '--conflict' || a === '--pathspec-from-file' || a === '-U' || a === '--unified') {
-            i++;
-          }
-          continue;
-        }
-        targets.push(a);
-      }
-      if (targets.some(isWorktreeDot)) {
+      const { positionals } = parseGitSubArgs(
+        args.slice(subIdx + 1),
+        'bBU',
+        new Set(['--orphan', '--conflict', '--pathspec-from-file', '--unified'])
+      );
+      if (positionals.some(isWorktreeDot)) {
         return {
           id: 'local-git-wipe',
           why: 'git checkout . discards all unstaged changes in the working tree',
         };
       }
     } else if (args[subIdx] === 'restore') {
-      const rsArgs = args.slice(subIdx + 1);
-      let hasStaged = false;
-      let hasWorktree = false;
-      const targets = [];
-      let afterDashDash = false;
-      for (let i = 0; i < rsArgs.length; i++) {
-        const a = rsArgs[i];
-        if (!afterDashDash && a === '--') {
-          afterDashDash = true;
-          continue;
-        }
-        if (!afterDashDash && a.startsWith('-')) {
-          if (a === '--staged' || hasShortFlagExact(a, 'S')) hasStaged = true;
-          if (a === '--worktree' || hasShortFlagExact(a, 'W')) hasWorktree = true;
-          if (a === '-s' || a === '--source' || a === '--conflict' || a === '--pathspec-from-file') {
-            i++;
-          }
-          continue;
-        }
-        targets.push(a);
-      }
-      if ((!hasStaged || hasWorktree) && targets.some(isWorktreeDot)) {
+      const { shortFlags, longFlags, positionals } = parseGitSubArgs(
+        args.slice(subIdx + 1),
+        's',
+        new Set(['--source', '--conflict', '--pathspec-from-file'])
+      );
+      const hasStaged = longFlags.has('--staged') || shortFlags.has('S');
+      const hasWorktree = longFlags.has('--worktree') || shortFlags.has('W');
+      if ((!hasStaged || hasWorktree) && positionals.some(isWorktreeDot)) {
         return {
           id: 'local-git-wipe',
           why: 'git restore . discards all unstaged changes in the working tree',
         };
       }
     } else if (args[subIdx] === 'branch') {
-      const brArgs = args.slice(subIdx + 1);
-      let hasUpperD = false;
-      let hasDelete = false;
-      let hasForce = false;
-      for (const a of brArgs) {
-        if (a === '--') break;
-        if (hasShortFlagExact(a, 'D')) hasUpperD = true;
-        if (a === '--delete' || hasShortFlagExact(a, 'd')) hasDelete = true;
-        if (a === '--force' || hasShortFlagExact(a, 'f')) hasForce = true;
-      }
+      const { shortFlags, longFlags } = parseGitSubArgs(
+        args.slice(subIdx + 1),
+        'u',
+        new Set(['--set-upstream-to', '--format', '--sort', '--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--color', '--column'])
+      );
+      const hasUpperD = shortFlags.has('D');
+      const hasDelete = longFlags.has('--delete') || shortFlags.has('d');
+      const hasForce = longFlags.has('--force') || shortFlags.has('f');
       if (hasUpperD || (hasDelete && hasForce)) {
         return {
           id: 'local-git-wipe',
@@ -913,7 +903,7 @@ function evaluateStage(stageRaw, argv) {
   if (
     /^mkfs(?:\.\w+)?$/.test(exe) ||
     exe === 'diskpart' ||
-    (exe === 'format' && args.some((a) => /^[A-Za-z]:$/.test(a))) ||
+    (exe === 'format' && args.some((a) => /^[A-Za-z]:[\\/]?$/.test(a))) ||
     (exe === 'dd' && args.some((a) => /^(?:of|--output)=(?:\/dev\/|\\\\\.\\physicaldrive)/i.test(a)))
   ) {
     return {
