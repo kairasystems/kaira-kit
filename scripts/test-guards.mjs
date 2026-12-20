@@ -18,11 +18,17 @@ function runCommandGuard(cmdOrRaw, rawMode = false) {
   const input = rawMode
     ? cmdOrRaw
     : JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: cmdOrRaw } } });
-  const out = execFileSync(process.execPath, [COMMAND_GUARD], {
+  const res = spawnSync(process.execPath, [COMMAND_GUARD], {
     input,
     encoding: 'utf8',
   });
-  return JSON.parse(out.trim());
+  if (res.error && !(res.error.code === 'EPIPE' && res.status === 0)) {
+    throw res.error;
+  }
+  if (res.status !== 0) {
+    throw new Error(`command-guard exited ${res.status}: ${res.stderr || res.stdout}`);
+  }
+  return JSON.parse(res.stdout.trim());
 }
 
 let passed = 0;
