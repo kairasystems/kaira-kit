@@ -5,22 +5,30 @@ All notable changes to `kaira-kit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.3.0] - 2026-12-30
 
 ### Added
 - **Skills (zero-bg-token slash):** `skills/create-verify-harness/SKILL.md` (`Doctor/Launch/Drive/Evidence/Cleanup` + `features/` map + `audit`) and `skills/drift-report/SKILL.md` (read-only forward/reverse doc-vs-`HEAD` audit).
 - **Compact modes:** `doubt-interrogate` Modes 5 (`blast-radius`) & 6 (`ground`/brake) and `before-building` Mode C (`sharpen`).
 - **Agents:** `agents/kaira-comprehension-check.md` (*Paraphrase First*) and `agents/kaira-plan-reviewer.md` (zoom-out reuse + Zero-Decision Rule + `Create/Modify/Delete` allowlist).
 - **References:** `review-resolution.md`, `eval-protocol.md`, `deepening-and-design.md`, `pr-template.md`; expanded `boundary-gates.md`, `compaction-protocol.md` (7-slot handoff), `writing-for-agents.md`, and fixed `domain-modeling-guide.md` prototype branch note.
-- **Scripts & Evals:** `scripts/eval-routing.mjs` + `evals/routing.json` (Tier 2 TF-IDF routing/collision ratchet), `scripts/quality-gate.mjs` (`semgrep`/`axe`/generic JSON gate), `scripts/eval-score.mjs` (offline recall + `inputs_sha256` stale-hash scorer).
+- **Scripts & Evals:** `scripts/export-skills.mjs` (symlink-free multi-client exporter with `--check`), `scripts/eval-routing.mjs` + `evals/routing.json` (Tier 2 TF-IDF routing/collision ratchet), `scripts/quality-gate.mjs` (`semgrep`/`axe`/generic JSON gate), `scripts/eval-score.mjs` (offline recall + `inputs_sha256` stale-hash scorer).
+- **Ecosystem interop:** `.gitattributes` (`* text=auto eol=lf`), `@kairasystems/kaira-kit` `package.json` metadata (`bin.floor-guard`, `files`, `export:skills`), `kaira-doc` / `kaira-audit` dispatch in `kaira-router` and `kit_target` routing in `retro-evolve`, and Archiving ADRs (`docs/adr/superseded/`).
 
 ### Changed
+- `scripts/floor-guard.mjs`: Unified SARIF 2.1.0 (`--format sarif`, `KAIRA-KIT-*`, `automationDetails.id: "kaira-kit/"`, `kaira/v1` `partialFingerprints`), `--format text|json|sarif`, `--json` (`schemaVersion: 1` + `errorKind` + `next[]` + TDZ-safe `bail()`), `--out <path>` (symlink-safe containment), `--exclude-rules <csv>`, `--capabilities` (`kaira-spoke/v1`), and `.kaira/ignore` fallback support.
 - `scripts/second-opinion.mjs`: Hardened empty-reply failure, atomic `--out`, `ETIMEDOUT` (`124`) / signal failure reporting (no `status null`), provider-scoped env allowlist, SHA-256 anti-breakout fence delimiters, requested-vs-reported model check (`exit 3`), `10 MiB` `-o` read cap, junction-safe `isDirectRun`, and `--json` (`schemaVersion: 1`).
 - `scripts/command-guard.mjs`: Replaced ad-hoc git flag loops with value-aware `parseGitSubArgs`; added `local-git-wipe` (`reset --hard`/`--har`, `clean -f`, `checkout .`, `restore .`, `branch -D`/`-df`), `push -qd`, and `format C:\` rules.
-- `scripts/floor-guard.mjs` & `scripts/memory-audit.mjs`: Added `schemaVersion: 1` `--json` (`errorKind` + `next[]`) and `attribution: "confounded"` promotion gate (`retro-evolve` updated).
-- `scripts/test-guards.mjs`: Added version parity, `#anchor` slugs, strict YAML scalar, canonical artifact-path, and `gitleaks --redact` contract checks (plus regression coverage for all Tier 2–3 scripts).
+- `scripts/memory-audit.mjs`: Added `schemaVersion: 1` `--json` (`errorKind` + `next[]`) and `attribution: "confounded"` promotion gate (`retro-evolve` updated).
+- `scripts/test-guards.mjs`: Added version parity, `#anchor` slugs, strict YAML scalar, canonical artifact-path, `gitleaks --redact` contract checks, SARIF/ecosystem `floor-guard` checks, and `export-skills.mjs` drift checks.
+- `references/boundary-gates.md`: Added idempotency definitive-failure (`failed`) vs unknown (`in_progress`) rule and `NOT NULL` contract-step / `down` restores shape-not-data migration notes.
+- `references/review-resolution.md`: Added active-scope read-only path leak drop rule and gated `Settled` on zero unresolved non-contestable blockers.
+- `references/domain-modeling-guide.md`: Added `Qualify generic nouns`, Archiving ADRs superseding, and `Rejected by author:` provenance rules.
+- `skills/tdd-seams/SKILL.md`: Added repo test-policy scoping note when full suite is deferred to CI.
+- `skills/constraints-guard/SKILL.md`: Documented `.constraintsignore` or `.kaira/ignore` exclusions.
 - `rules/AGENTS.md`: Tightened Law 7 (`Cause (or unknown)`, full prose override for irreversible/order-sensitive steps or `"normal mode"`/`"explain"`, preserve real uncertainty hedges).
-- `skills/horizon-map/SKILL.md`, `skills/constraints-guard/SKILL.md`, `agents/kaira-spec-reviewer.md`, `agents/kaira-standards-reviewer.md`: Applied Tier 1 evidence locks (`research` blocks `grill`, fog-empty prompt, opened-URL citations, uncited high-severity -> `UNASSESSABLE`).
+- `skills/horizon-map/SKILL.md`, `agents/kaira-spec-reviewer.md`, `agents/kaira-standards-reviewer.md`: Applied Tier 1 evidence locks (`research` blocks `grill`, fog-empty prompt, opened-URL citations, uncited high-severity -> `UNASSESSABLE`).
+- `docs/SKILL_CATALOG.md`: Fixed Section 4 duplicate list numbering (`1..15`), updated script count to `10` with `export-skills.mjs`/SARIF examples, and synced live test assertion count.
 
 ## [2.2.0] - 2026-12-15
 

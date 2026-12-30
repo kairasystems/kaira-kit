@@ -4,6 +4,7 @@ Disclosed reference for multi-reviewer and cross-family triage ([two-axis-review
 
 ## 1. Neutral Brief & Reviewer Status Accounting
 - **Non-steering brief:** Pass only `ARTIFACT + CONTRACT` (+ commands/paths). Never hint suspected bugs, never cross-leak outputs between axes, and do not spawn duplicate in-flight reviews for the same diff.
+- **Active-scope boundary:** Drop leaked findings whose paths fall in read-only context files outside the active review scope.
 - **Agreement is not proof:** Multiple models agreeing can share training blind spots. Verify findings against live code or executed commands.
 - **Reviewer Status table (`not run` / `failed` / `blocked` ≠ clean):**
   | Reviewer | Status | Findings | Dropped |
@@ -28,7 +29,7 @@ The author/coordinator triages findings and applies authorized `PROPOSE FIX` pat
 - **Bounded loop:** One `cycle` = review -> triage -> fix -> re-audit. Cap at `max 1` re-audit per axis for routine diffs (small single-area changes) and `max 3` total cycles for high-stakes diffs; any item still open at cap -> `ESCALATE`.
 - **Tracking states:**
   - **`Fixed`:** Authorized patch applied and verified by command output *after last edit*.
-  - **`Settled`:** Closed (`Fixed` confirmed, or `CONTEST`/`DECLINE` accepted).
+  - **`Settled`:** Closed (`Fixed` confirmed, or `CONTEST`/`DECLINE` accepted) **only** when zero unresolved non-contestable blockers remain (otherwise leave unresolved and list remaining blockers).
   - **`Escalated`:** Open, awaiting human decision.
   - **`Churn`:** Reopened twice without new evidence -> stop looping and move to `Escalated`.
 - **Mutation probe for subtle tests:** For committed changes, use a throwaway `git archive HEAD | tar -x` copy; for uncommitted changes, copy the working tree (or apply staged + unstaged + relevant untracked files onto a detached worktree) and verify the baseline passes first. Flip 1 condition to prove the test fails red (restore only if probing in place).

@@ -28,6 +28,7 @@ Load and enforce ONLY the section(s) matching the active task or diff.
 ## API Contracts & Idempotency (§6)
 - Design mutating external/retryable endpoints with explicit idempotency keys (scoped per actor + route + key, storing canonical outcome) and Hyrum's Law awareness for observable behavior.
 - Enforce the 3-outcome timeout rule: `succeeded`, `failed`, or `unknown` (never assume timeout = not committed).
+- Record definitive failures (e.g., declined/invalid -> `failed`) so retries replay the final answer; leave unknown failures (timeout/dropped connection) `in_progress` to reconcile.
 - Derive state cleanly, prefer temp+rename atomic writes, and verify run-twice + mid-write crash recovery.
 
 ## Observability & Operational Readiness
@@ -38,6 +39,7 @@ Load and enforce ONLY the section(s) matching the active task or diff.
 ## Database / Schema Expand & Contract
 - Sequence breaking schema changes as `expand (dual-write/nullable) -> backfill -> switch reads -> contract (drop old)` across separate deploys.
 - Require a tested `down` migration, non-blocking index creation (e.g. `CREATE INDEX CONCURRENTLY`), and zombie-code removal after contraction.
+- Before stopping writes to a `NOT NULL` column, make it nullable first (or inserts fail until the drop); note that a `down` migration restores schema shape, not dropped data—back up deleted data and test restoring it.
 
 ## Performance & Benchmark Claims
 - Before acting on any perf number, vet 7 checks: (1) decision + noise floor named up front, (2) baseline captured on unchanged code, (3) warm-up vs cold separated, (4) representative payload/data size, (5) `Lab` vs `Field` vs `Trace` vs `not measured` labeled, (6) variance vs delta checked, (7) `"why not double?"` sanity check.
