@@ -88,6 +88,53 @@ function isShortFlagWithChar(tok, targetLower) {
   return found;
 }
 
+function parseGitSubArgs(subArgs, shortValueFlags = '', longValueFlags = new Set()) {
+  const shortFlags = new Set();
+  const longFlags = new Set();
+  const positionals = [];
+  let afterDashDash = false;
+  for (let i = 0; i < subArgs.length; i++) {
+    const a = subArgs[i];
+    if (!afterDashDash && a === '--') {
+      afterDashDash = true;
+      continue;
+    }
+    if (!afterDashDash && a.startsWith('--') && a.length > 2) {
+      const eq = a.indexOf('=');
+      const name = eq === -1 ? a : a.slice(0, eq);
+      longFlags.add(name);
+      if (eq === -1 && longValueFlags.has(name) && i + 1 < subArgs.length) {
+        i++;
+      }
+      continue;
+    }
+    if (!afterDashDash && a.startsWith('-') && a.length > 1) {
+      const chars = a.slice(1);
+      for (let j = 0; j < chars.length; j++) {
+        const ch = chars[j];
+        shortFlags.add(ch);
+        if (shortValueFlags.includes(ch)) {
+          if (j === chars.length - 1 && i + 1 < subArgs.length) i++;
+          break;
+        }
+      }
+      continue;
+    }
+    positionals.push(a);
+  }
+  return { shortFlags, longFlags, positionals };
+}
+
+function isWorktreeDot(tok) {
+  const t = tok.trim().replace(/\\/g, '/');
+  if (t === ':/' || t === ':(top)' || t === ':(top).' || t === ':(top)./') return true;
+  const stripped = t.replace(/\/+/g, '/').replace(/\/$/, '');
+  if (stripped === '.' || stripped === '..') return true;
+  if (!stripped.includes('.') || stripped.startsWith('/')) return false;
+  const parts = stripped.split('/').filter((seg) => seg && seg !== '.');
+  return parts.length === 0;
+}
+
 function findMatchedDelimiters(str) {
   const matched = new Uint8Array(str.length);
   const stack = [];
@@ -757,37 +804,23 @@ function evaluateStage(stageRaw, argv) {
       }
     }
     if (args[subIdx] === 'push') {
-      const pushArgs = args.slice(subIdx + 1);
-      if (pushArgs.includes('--mirror')) {
+      const { shortFlags, longFlags, positionals } = parseGitSubArgs(
+        args.slice(subIdx + 1),
+        'o',
+        new Set(['--push-option', '--repo', '--receive-pack', '--exec'])
+      );
+      if (longFlags.has('--mirror')) {
         return {
           id: 'remote-history-wipe',
           why: 'mirror-pushing can overwrite all remote refs and history',
         };
       }
-      const hasForceFlag = pushArgs.some(
-        (a) => a === '--force' || a === '-f' || a === '--force-if-includes' || isShortFlagWithChar(a, 'f')
-      );
-      const hasDeleteFlag = pushArgs.some((a) => a === '--delete' || a === '-d');
-      const hasAllOrBranches = pushArgs.some((a) => a === '--all' || a === '--branches');
+      const hasForceFlag = longFlags.has('--force') || longFlags.has('--force-if-includes') || shortFlags.has('f');
+      const hasDeleteFlag = longFlags.has('--delete') || shortFlags.has('d');
+      const hasAllOrBranches = longFlags.has('--all') || longFlags.has('--branches');
 
-      const pushPositionals = [];
-      let endPushFlags = false;
-      for (let i = 0; i < pushArgs.length; i++) {
-        const a = pushArgs[i];
-        if (!endPushFlags && a === '--') {
-          endPushFlags = true;
-          continue;
-        }
-        if (!endPushFlags && a.startsWith('-')) {
-          if (a === '-o' || a === '--push-option' || a === '--repo' || a === '--receive-pack' || a === '--exec') {
-            i++;
-          }
-          continue;
-        }
-        pushPositionals.push(a);
-      }
-
-      const refspecs = pushPositionals.length >= 2 ? pushPositionals.slice(1) : pushPositionals;
+      const hasRepoFlag = longFlags.has('--repo');
+      const refspecs = !hasRepoFlag && positionals.length >= 2 ? positionals.slice(1) : positionals;
       const hasPlusRefspecProtected = refspecs.some((a) => a.startsWith('+') && isProtectedBranchRef(a));
       const hasColonDeleteProtected = refspecs.some((a) => a.startsWith(':') && isProtectedBranchRef(a));
       const targetsProtected = refspecs.some((a) => isProtectedBranchRef(a));
@@ -802,13 +835,205 @@ function evaluateStage(stageRaw, argv) {
           why: 'force-pushing or deleting a protected branch (main/master/prod)',
         };
       }
+    } else if (args[subIdx] === 'reset') {
+      const { longFlags } = parseGitSubArgs(args.slice(subIdx + 1));
+      if ([...longFlags].some((f) => /^--ha(?:r(?:d)?)?$/.test(f))) {
+        return {
+          id: 'local-git-wipe',
+          why: 'git reset --hard discards uncommitted working-tree and index changes',
+        };
+      }
+    } else if (args[subIdx] === 'clean') {
+      const { shortFlags, longFlags } = parseGitSubArgs(
+        args.slice(subIdx + 1),
+        'e',
+        new Set(['--exclude'])
+      );
+      const hasForce = longFlags.has('--force') || shortFlags.has('f');
+      const hasDryRun = longFlags.has('--dry-run') || shortFlags.has('n');
+      if (hasForce && !hasDryRun) {
+        return {
+          id: 'local-git-wipe',
+          why: 'git clean -f permanently deletes untracked files',
+        };
+      }
+    } else if (args[subIdx] === 'checkout') {
+      const { positionals } = parseGitSubArgs(
+        args.slice(subIdx + 1),
+        'bBU',
+        new Set(['--orphan', '--conflict', '--pathspec-from-file', '--unified'])
+      );
+      if (positionals.some(isWorktreeDot)) {
+        return {
+          id: 'local-git-wipe',
+          why: 'git checkout . discards all unstaged changes in the working tree',
+        };
+      }
+    } else if (args[subIdx] === 'restore') {
+      const { shortFlags, longFlags, positionals } = parseGitSubArgs(
+        args.slice(subIdx + 1),
+        's',
+        new Set(['--source', '--conflict', '--pathspec-from-file'])
+      );
+      const hasStaged = longFlags.has('--staged') || shortFlags.has('S');
+      const hasWorktree = longFlags.has('--worktree') || shortFlags.has('W');
+      if ((!hasStaged || hasWorktree) && positionals.some(isWorktreeDot)) {
+        return {
+          id: 'local-git-wipe',
+          why: 'git restore . discards all unstaged changes in the working tree',
+        };
+      }
+    } else if (args[subIdx] === 'branch') {
+      const { shortFlags, longFlags } = parseGitSubArgs(
+        args.slice(subIdx + 1),
+        'u',
+        new Set(['--set-upstream-to', '--format', '--sort', '--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--color', '--column'])
+      );
+      const hasUpperD = shortFlags.has('D');
+      const hasDelete = longFlags.has('--delete') || shortFlags.has('d');
+      const hasForce = longFlags.has('--force') || shortFlags.has('f');
+      if (hasUpperD || (hasDelete && hasForce)) {
+        return {
+          id: 'local-git-wipe',
+          why: 'git branch -D force-deletes a branch even if unmerged',
+        };
+      }
+    } else if (args[subIdx] === 'stash') {
+      const { positionals } = parseGitSubArgs(args.slice(subIdx + 1));
+      if (positionals[0] === 'drop' || positionals[0] === 'clear') {
+        return {
+          id: 'local-git-wipe',
+          why: 'git stash drop/clear permanently discards stashed changes',
+        };
+      }
+    }
+  }
+
+  if (exe === 'gh') {
+    const pos = [];
+    let gi = 0;
+    while (gi < args.length) {
+      const a = args[gi];
+      if (a === '--') {
+        pos.push(...args.slice(gi + 1));
+        break;
+      }
+      if (a.startsWith('-')) {
+        if (!a.includes('=') && (a === '-R' || a === '--repo' || a === '--hostname')) {
+          gi++;
+        }
+        gi++;
+        continue;
+      }
+      pos.push(a);
+      if (pos.length === 1 && a === 'api') {
+        const subArgs = args.slice(gi + 1);
+        let method = '';
+        let hasBody = false;
+        const endpoints = [];
+        for (let si = 0; si < subArgs.length; si++) {
+          const sa = subArgs[si];
+          if (sa === '--') {
+            endpoints.push(...subArgs.slice(si + 1));
+            break;
+          }
+          if (sa === '-X' || sa === '--method') {
+            if (si + 1 < subArgs.length) method = subArgs[++si];
+            continue;
+          }
+          if (sa.startsWith('--method=')) {
+            method = sa.slice('--method='.length);
+            continue;
+          }
+          if (sa.startsWith('-X') && sa.length > 2) {
+            method = sa.slice(2);
+            continue;
+          }
+          if (sa === '-f' || sa === '-F' || sa === '--field' || sa === '--raw-field' || sa === '--input') {
+            hasBody = true;
+            if (si + 1 < subArgs.length) si++;
+            continue;
+          }
+          if (
+            sa.startsWith('--field=') ||
+            sa.startsWith('--raw-field=') ||
+            sa.startsWith('--input=') ||
+            (sa.startsWith('-f') && sa.length > 2) ||
+            (sa.startsWith('-F') && sa.length > 2)
+          ) {
+            hasBody = true;
+            continue;
+          }
+          if (
+            sa === '-H' || sa === '--header' ||
+            sa === '-q' || sa === '--jq' ||
+            sa === '-t' || sa === '--template' ||
+            sa === '--hostname' || sa === '--cache' || sa === '--preview'
+          ) {
+            if (si + 1 < subArgs.length) si++;
+            continue;
+          }
+          if (sa.startsWith('-')) continue;
+          endpoints.push(sa);
+        }
+        const mutatesMergeEndpoint =
+          endpoints.some((ep) => /(?:^|\/)(?:merges|merge)(?:$|[/?#])/i.test(ep)) &&
+          ((method !== '' && method.toUpperCase() !== 'GET') || hasBody);
+        const mutatesMergeGraphql = hasBody && /\bmergePullRequest\b/.test(subArgs.join(' '));
+        if (mutatesMergeEndpoint || mutatesMergeGraphql) {
+          return {
+            id: 'remote-merge',
+            why: 'gh api merge endpoint or mutation merges code on the remote repository',
+          };
+        }
+        break;
+      }
+      gi++;
+    }
+    if (pos[0] === 'pr' && pos[1] === 'merge') {
+      return {
+        id: 'remote-merge',
+        why: 'gh pr merge merges a pull request on the remote repository',
+      };
+    }
+  }
+
+  if (exe === 'npm') {
+    const npmValueFlags = new Set([
+      '-w', '--workspace', '--prefix', '-C', '--registry', '--tag', '--otp',
+      '--access', '--cache', '--userconfig', '--loglevel',
+    ]);
+    let cmdToken = '';
+    let dryRun = false;
+    for (let ni = 0; ni < args.length; ni++) {
+      const a = args[ni];
+      if (a === '--') break;
+      if (a === '--dry-run' || a === '--dry-run=true') {
+        dryRun = true;
+        continue;
+      }
+      if (a === '--dry-run=false') {
+        dryRun = false;
+        continue;
+      }
+      if (a.startsWith('-')) {
+        if (!a.includes('=') && npmValueFlags.has(a)) ni++;
+        continue;
+      }
+      if (!cmdToken) cmdToken = a;
+    }
+    if (cmdToken === 'publish' && !dryRun) {
+      return {
+        id: 'package-publish',
+        why: 'npm publish releases a package irreversibly to a registry',
+      };
     }
   }
 
   if (
     /^mkfs(?:\.\w+)?$/.test(exe) ||
     exe === 'diskpart' ||
-    (exe === 'format' && args.some((a) => /^[A-Za-z]:$/.test(a))) ||
+    (exe === 'format' && args.some((a) => /^[A-Za-z]:[\\/]?$/.test(a))) ||
     (exe === 'dd' && args.some((a) => /^(?:of|--output)=(?:\/dev\/|\\\\\.\\physicaldrive)/i.test(a)))
   ) {
     return {

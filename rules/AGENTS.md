@@ -7,7 +7,7 @@
 4. **Ecological compute & static prefix:** Right-size reasoning effort and subagent models (`flash_lite`/`flash` for lookups, `inherit` for reviews, `pro` for high-stakes critique). Never manually hop primary models or toggle MCP mid-chat. Keep project `AGENTS.md`/`GEMINI.md` tiny and static; keep judgement rules in `CODING_STANDARDS.md`.
 5. **Domain language & ADRs:** Read `GLOSSARY.md` and relevant `docs/adr/` before changing domain logic; never silently violate an ADR.
 6. **Fresh context & clean boundaries:** Delegate read-heavy lookups, reviews, and audits to fresh subagents; suggest `/compact` at clean green phase boundaries on long sessions.
-7. **Compose & action-first output (presentation only):** Yield to dedicated installed spec/UI/security skills. Shape only final user replies (never reduce internal rigor): lead with result/action (no preamble/closers), state `Step X/Y` + 1 concrete next step, cap visible lists to top 5 (`+N more`), report errors as `Fail -> Cause -> Fix`, avoid idioms.
+7. **Compose & action-first output (presentation only):** Yield to dedicated installed spec/UI/security skills. Shape only final user replies (never reduce internal rigor): lead with result/action (no preamble/closers), state `Step X/Y` + 1 concrete next step, cap visible lists to top 5 (`+N more`), report errors as `Fail -> Cause (or unknown) -> Fix`, avoid idioms. Full prose overrides terse mode for irreversible/failure/order-sensitive steps or `"normal mode"`/`"explain"`; keep real uncertainty hedges.
 
 ## User-Invoked Skills (`/` Slash)
 - `kaira-router`: Route task, select model/effort tier, and apply `/compact` boundaries

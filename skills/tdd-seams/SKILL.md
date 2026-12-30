@@ -16,7 +16,7 @@ description: "Build features, fix bugs, and design deep modules via vertical-sli
    - `IF` seams/contracts are already locked in a spec, plan, or repo convention -> proceed autonomously and log the seam in 1 line.
    - `IF` introducing a new public/irreversible seam or ambiguous contract -> propose 1-line seam (catches / misses) and confirm first.
 2. **Red gate (MANDATORY):** Write 1 behavioral test at the public seam using an independent expected value (derive boundary mocks from real types or recorded contracts, never memory) and observe it fail before editing production code.
-3. **Minimal green:** Write minimal code to pass that slice, then repeat vertically one slice at a time.
+3. **Minimal green:** Write minimal code to pass that slice, then repeat vertically one slice at a time. Follow the repo's test policy for full-suite timing; when deferred to CI or explicit request, report which focused checks ran and why the full suite was deferred.
 4. **Wide mechanical refactors:** Sequence as `expand -> migrate in green batches -> contract`.
 5. **Marathon checkpoint & handoff:**
    - Every 2–3 green slices, emit a pre-filled `/compact` checkpoint ([compaction-protocol.md](../../references/compaction-protocol.md)) so long sessions stay sharp.

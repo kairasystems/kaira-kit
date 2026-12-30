@@ -1,0 +1,10 @@
+# Files that decide what passes and high-risk harness paths.
+/.github/ @mikaodell
+/.claude/ @mikaodell
+/hooks.json @mikaodell
+/scripts/ @mikaodell
+/evals/ @mikaodell
+/rules/ @mikaodell
+/package.json @mikaodell
+/REVIEW.md @mikaodell
+/CLAUDE.md @mikaodell

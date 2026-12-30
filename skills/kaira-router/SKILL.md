@@ -17,6 +17,8 @@ disable-model-invocation: true
 - Foggy multi-session -> [horizon-map](../horizon-map/SKILL.md) -> [tdd-seams](../tdd-seams/SKILL.md)
 - Domain/UX clarity -> [grill-domain](../grill-domain/SKILL.md) -> [tdd-seams](../tdd-seams/SKILL.md)
 - Full UI / security -> dedicated installed UI / security skill
+- Docs/ADRs/licenses/CI -> `kaira-doc` (`doc-guard`)
+- AST/SAST/secrets/forensics -> `kaira-audit` (`scan`/`view`)
 - Quality bar / docs -> [constraints-guard](../constraints-guard/SKILL.md)
 - Bug, flake, perf -> [diagnose-loop](../diagnose-loop/SKILL.md)
 - Irreversible / billing -> [doubt-interrogate](../doubt-interrogate/SKILL.md)
@@ -24,12 +26,12 @@ disable-model-invocation: true
 - Cross-family review -> [cross-family-review](../cross-family-review/SKILL.md)
 - Session retro -> [retro-evolve](../retro-evolve/SKILL.md)
 
-**Action:** Emit a 3-line Routing Card (`Route`, `Compute Tier`, `Escalation Gates`), then immediately read and start the target skill.
+**Action:** Emit a 3-line Routing Card (`Route`, `Compute Tier`, `Escalation Gates`), then start the target skill (skip for obvious 1-line fixes).
 
 ## Ecological Model & Reasoning Routing
-- **Cache:** Never hop primary models or toggle MCP mid-chat; pick tier at session start or use `/plan` (frontier Planner -> fast Executor).
-- **Primary:** `Light` (Flash/`low`: 1-file) · `Standard` *(default)* (Pro/Carbon/`medium`: `tdd-seams`, `grill-domain`, reviews) · `Plan+Execute` (`/plan`: multi-file) · `Frontier Deep` (Neon/Pro/`high`–`xhigh` or `/boost`: hard `diagnose-loop`, `horizon-map`, concurrency/security/billing).
-- **Subagents:** `flash_lite` (scans), `flash` (`research`, `browser`), `inherit` (reviewers/comment-sicko), `pro` (`kaira-inventive-catalyst`, `doubt-interrogate`).
+- **Cache:** Never hop primary models or toggle MCP mid-chat; pick tier at start or use `/plan`.
+- **Primary:** `Light` (Flash/`low`: 1-file) · `Standard` *(default)* (Pro/Carbon/`medium`) · `Plan+Execute` (`/plan`: multi-file) · `Frontier Deep` (Neon/Pro/`high`–`xhigh` or `/boost`: hard bugs, concurrency/security/billing).
+- **Subagents:** `flash_lite` (scans), `flash` (`research`, `browser`), `inherit` (reviewers), `pro` (`kaira-inventive-catalyst`, `doubt-interrogate`).
 - **Cross-family:** [second-opinion.mjs](../../scripts/second-opinion.mjs) (`--help`/`--dry-run`): `fast -> diff -> deep (--effort medium) -> claude-fast/deep (<= 16 KiB)`; no `ultra`.
 
 ## Phase Boundary Context Tree (First YES Wins)
@@ -37,4 +39,4 @@ disable-model-invocation: true
 2. Read-heavy side-task -> **Fresh Subagent** (`flash`/`inherit`).
 3. Green phase boundary or `/context >= 60%` -> **Pre-filled `/compact`** ([compaction-protocol.md](../../references/compaction-protocol.md)).
 4. Topic switch or `>= 3` compactions -> **New Chat** (externalize state first).
-5. Switching harness/teammate -> **Update `.agent-memory/handoff.md`** (UTC `YYYY-MM-DDTHH:MMZ` + stale-claim warning).
+5. Switching harness/teammate -> **Update `.agent-memory/handoff.md`** (UTC + stale warning).

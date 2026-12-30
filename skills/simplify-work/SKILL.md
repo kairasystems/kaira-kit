@@ -14,14 +14,14 @@ disable-model-invocation: true
 
 ## Procedure
 1. **Pin baseline:** Resolve `<base>` (default `main`) via `git rev-parse --verify <base>`. Capture `git diff --merge-base <base> --stat`, `git status --short`, `git ls-files --others --exclude-standard`, and `git log <base>..HEAD --oneline`.
-   - `IF changed_files >= 5 OR changed_lines >= 300`: `invoke_subagent(TypeName="research", Model="flash")` with the diff and untracked list for an unbiased cut-list before editing.
+   - When the diff is large enough to bias review, `invoke_subagent(TypeName="research", Model="flash")` with the diff and untracked list for an unbiased cut-list before editing.
 2. **Audit across 5 lenses:**
    - **Missed simplicity:** Flatten intermediate scaffolding, mode flags, and shallow pass-through wrappers.
    - **Guarded reuse:** Extract a shared helper ONLY when (a) copies encode the same domain invariant, (b) call sites simplify without new mode flags, and (c) net indirection shrinks.
    - **Dead code:** Delete unused imports, helpers, unreachable branches, and orphaned exports/config keys.
    - **Attempt leftovers:** Remove temp fixtures, fallback shims, superseded files, and debug logs (leave deep comment audits to [no-comments](../no-comments/SKILL.md)).
    - **Shortcuts fixed properly:** Pure simplifications keep seam tests green untouched. Shortcut fixes (brittle heuristics, missing validation, silent fallbacks) add a failing seam test first; escalate ONLY if changing a public seam or ADR.
-3. **Apply & verify in batches:** (1) dead code/leftovers -> verify, (2) flatten/reuse -> verify, (3) shortcut fixes -> verify. Run full relevant tests, typechecks, linters, and [floor-guard.mjs](../../scripts/floor-guard.mjs) (`--base <base>`). Compare final `git diff --merge-base <base> --stat` to baseline and justify any net growth via the exact shortcut fix.
+3. **Apply & verify:** Group edits logically (batch dead code, flattening, and shortcut fixes; run separate checks per batch only on larger diffs). Run full relevant tests, typechecks, linters, and [floor-guard.mjs](../../scripts/floor-guard.mjs) (`--base <base>`). Compare final `git diff --merge-base <base> --stat` to baseline and justify any net growth via the exact shortcut fix.
 
 ## Output
 Summarize: simplifications, guarded reuse, dead code removed, shortcut fixes + seam tests, `diff --stat` delta, and exact check + `floor-guard.mjs` results.
